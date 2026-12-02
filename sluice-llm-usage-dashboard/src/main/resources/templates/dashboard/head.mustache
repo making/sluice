@@ -1,0 +1,15 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>{{title}} — sluice llm usage</title>
+  <link rel="icon" type="image/svg+xml" href="{{#src}}/dash/img/mark.svg{{/src}}">
+  <link rel="preload" href="{{#src}}/dash/fonts/overpass.woff2{{/src}}" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="{{#src}}/dash/css/dashboard.css{{/src}}">
+  <!-- source: https://unpkg.com/htmx.org@4.0.0/dist/htmx.min.js -->
+  <script src="{{#src}}/dash/js/vendor/htmx.min.js{{/src}}" defer></script>
+</head>
+<body hx-boost="true">
+<div id="progress" class="progress" hidden></div>

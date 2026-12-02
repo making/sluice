@@ -46,8 +46,12 @@ jobs:
         TARGET=$(gh api "repos/${GITHUB_REPOSITORY}/actions/workflows/${CI_WORKFLOW_ID}/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
         test -n "${TARGET}"
         DEPLOYED=""
-        for f in sluice-server_jvm sluice-server_native sluice-client_jvm sluice-client_native; do
-          CONTENT=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${f}.yaml?ref=images" --jq .content)
+        # a file the images branch does not hold yet (the dashboard's, until its first
+        # build writes them) leaves its revision out: the comparison then finds none and
+        # this run builds
+        for f in sluice-server_jvm sluice-server_native sluice-client_jvm sluice-client_native \
+                 sluice-llm-usage-dashboard_jvm sluice-llm-usage-dashboard_native; do
+          CONTENT=$(gh api "repos/${GITHUB_REPOSITORY}/contents/${f}.yaml?ref=images" --jq .content 2>/dev/null) || CONTENT=""
           DEPLOYED+="$(echo "${CONTENT}" | base64 -d | awk '/^git_revision:/{print $2}')"$'\n'
         done
         DEPLOYED=$(printf '%s' "${DEPLOYED}" | sort -u)
@@ -61,7 +65,7 @@ jobs:
           ahead)
             # the compare lists at most 300 files: a longer list counts as an image change
             FILES=$(gh api "repos/${GITHUB_REPOSITORY}/compare/${DEPLOYED}...${TARGET}" --jq 'if (.files | length) >= 300 then "TRUNCATED" else .files[].filename end')
-            if echo "${FILES}" | grep -qE '^(TRUNCATED$|pom\.xml$|mvnw|\.mvn/|sluice-proto/|sluice-server/|sluice-client/|sluice-client-wasm/|\.github/workflows/deploy\.yaml$)'; then
+            if echo "${FILES}" | grep -qE '^(TRUNCATED$|pom\.xml$|mvnw|\.mvn/|sluice-proto/|sluice-gemfire/|sluice-server/|sluice-client/|sluice-llm-usage-dashboard/|sluice-client-wasm/|\.github/workflows/deploy\.yaml$)'; then
               echo "revision=${TARGET}" >> "${GITHUB_OUTPUT}"
             else
               echo "Skipped: nothing the images are built from changed since ${DEPLOYED}" | tee -a "${GITHUB_STEP_SUMMARY}"
@@ -87,6 +91,10 @@ jobs:
         - { app: sluice-client, variant: jvm,    arch: aarch64,  runs_on: ubuntu-24.04-arm }
         - { app: sluice-client, variant: native, arch: amd64,    runs_on: ubuntu-latest }
         - { app: sluice-client, variant: native, arch: aarch64,  runs_on: ubuntu-24.04-arm }
+        - { app: sluice-llm-usage-dashboard, variant: jvm,    arch: amd64,   runs_on: ubuntu-latest }
+        - { app: sluice-llm-usage-dashboard, variant: jvm,    arch: aarch64, runs_on: ubuntu-24.04-arm }
+        - { app: sluice-llm-usage-dashboard, variant: native, arch: amd64,   runs_on: ubuntu-latest }
+        - { app: sluice-llm-usage-dashboard, variant: native, arch: aarch64, runs_on: ubuntu-24.04-arm }
     runs-on: ${{ matrix.runs_on }}
     env:
       REVISION: ${{ needs.target.outputs.revision }}
@@ -149,6 +157,7 @@ jobs:
         app:
         - sluice-server
         - sluice-client
+        - sluice-llm-usage-dashboard
         variant:
         - jvm
         - native
@@ -196,7 +205,7 @@ jobs:
         path: ${{ matrix.app }}_${{ matrix.variant }}.yaml
   # Same commits as categolj/workflows save-images.yaml (one per file), inlined because
   # that workflow names GITHUB_SHA in the message, which under workflow_run is the head of
-  # main rather than the deployed revision. One push, so the four files move together.
+  # main rather than the deployed revision. One push, so the six files move together.
   save-image:
     needs:
     - target
@@ -221,7 +230,8 @@ jobs:
       run: |
         git config user.name "github-actions[bot]"
         git config user.email "github-actions[bot]@users.noreply.github.com"
-        for f in sluice-server_jvm.yaml sluice-server_native.yaml sluice-client_jvm.yaml sluice-client_native.yaml; do
+        for f in sluice-server_jvm.yaml sluice-server_native.yaml sluice-client_jvm.yaml sluice-client_native.yaml \
+                 sluice-llm-usage-dashboard_jvm.yaml sluice-llm-usage-dashboard_native.yaml; do
           git add "${f}"
           git diff --cached --quiet || git commit -m ":robot: Update ${f} for ${REVISION}"
         done

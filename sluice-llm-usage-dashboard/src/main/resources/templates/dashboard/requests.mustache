@@ -1,0 +1,63 @@
+{{>dashboard/head}}
+{{>dashboard/masthead}}
+{{#view}}
+<h1 class="page-title">Recent requests</h1>
+{{>dashboard/unreachable}}
+{{^enabled}}
+<p class="state">The recent-requests view is off. Set <span class="mono">sluice.llm-usage.recent-requests=true</span> after creating an index on <span class="mono">started_at</span> in the detail region.</p>
+{{/enabled}}
+{{#enabled}}
+{{^error}}
+<form class="filters" action="/requests" method="get" hx-boost="true">
+  <input type="hidden" name="range" value="{{range.preset}}">
+  <input type="hidden" name="from" value="{{range.from}}">
+  <input type="hidden" name="to" value="{{range.to}}">
+  <label class="filters__field">Route <input type="search" name="route" value="{{route}}" autocomplete="off" spellcheck="false"></label>
+  <label class="filters__field">Model <input type="search" name="model" value="{{model}}" autocomplete="off" spellcheck="false"></label>
+  <label class="filters__field">Outcome <input type="search" name="outcome" value="{{outcome}}" autocomplete="off" spellcheck="false"></label>
+  <button type="submit">Filter</button>
+</form>
+{{#more}}<p class="page-note">Showing the newest 50. Narrow the filters to see more.</p>{{/more}}
+<div class="table-wrap">
+  <table class="ledger">
+    <thead>
+      <tr>
+        <th scope="col">Time (local)</th>
+        <th scope="col">Route</th>
+        <th scope="col">API</th>
+        <th scope="col">Model</th>
+        <th scope="col">Outcome</th>
+        <th scope="col" class="num">Status</th>
+        <th scope="col" class="num">Duration</th>
+        <th scope="col" class="num">Input</th>
+        <th scope="col" class="num">Output</th>
+        <th scope="col" class="num">Cache read</th>
+        <th scope="col" class="num">Cache creation</th>
+        <th scope="col">Path</th>
+      </tr>
+    </thead>
+    <tbody>
+    {{#requests}}
+    <tr>
+      <td class="mono">{{time}}</td>
+      <td>{{route}}</td>
+      <td>{{api}}</td>
+      <td>{{model}}</td>
+      <td>{{outcome}}</td>
+      <td class="num">{{status}}</td>
+      <td class="num">{{duration}}</td>
+      <td class="num">{{input}}</td>
+      <td class="num">{{output}}</td>
+      <td class="num">{{cacheRead}}</td>
+      <td class="num">{{cacheCreation}}</td>
+      <td class="mono">{{path}}</td>
+    </tr>
+    {{/requests}}
+    {{^requests}}<tr><td class="state" colspan="12">No requests in this range with these filters.</td></tr>{{/requests}}
+    </tbody>
+  </table>
+</div>
+{{/error}}
+{{/enabled}}
+{{/view}}
+{{>dashboard/foot}}

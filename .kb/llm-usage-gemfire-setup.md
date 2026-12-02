@@ -189,3 +189,29 @@ creates and removes nothing: the regions and the descriptor must exist.
 | a field-based query fails without a descriptor | `deploy` the types JAR, `list protobuf-types` |
 | a `gfsh run` script stops early | a `;` in a line (even quoted) splits it; a failing command ends the script |
 | aggregate values look wrong as `0` | the column is `int32` while small and `int64` past that; read the oneof case |
+
+## 10. The usage dashboard's identity
+
+`sluice-llm-usage-dashboard` reads the same regions through `GemFire/Query` and needs no
+write path ([.kb/llm-usage-dashboard.md](llm-usage-dashboard.md)). Issue it its own client
+certificate, as for any client, and grant that identity **`DATA:READ` only** on
+`/sluice_llm_usage` and `/sluice_llm_usage_daily`. Nothing in the dashboard calls a write
+method, and the identity should not be able to.
+
+Its configuration is `sluice.llm-usage.gemfire.*` (the same locator / server / mTLS /
+token keys as the sink), plus `sluice.llm-usage.daily-region` and `detail-region`. A
+separate certificate per client is the rule; do not reuse the sink's identity.
+
+The recent-requests view, the outcome breakdown and the hourly view read the detail
+region, all windowing it by `started_at` (the hourly view also groups by
+`started_at / 3600000`). Create this index on every member once (the daily views do not
+need it):
+
+```text
+gfsh> create index --name=usage_detail_started --region=/sluice_llm_usage \
+        --type=range --expression=started_at
+gfsh> list indexes --with-stats
+```
+
+Indexes on `Any` fields work; check `Valid Index=true` and the usage statistics. Rerunning
+`create index` for an existing one reports `IGNORED ... already exists` on that member.

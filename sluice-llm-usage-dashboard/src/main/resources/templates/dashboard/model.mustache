@@ -1,0 +1,51 @@
+{{>dashboard/head}}
+{{>dashboard/masthead}}
+{{#view}}
+<p class="crumb"><a href="/models?{{range.query}}" hx-boost="true">Models</a></p>
+<h1 class="page-title">{{model}}</h1>
+<p class="page-note">{{range.label}} · {{share}} of the range's requests</p>
+{{>dashboard/unreachable}}
+{{^error}}
+{{#empty}}
+<p class="state">No requests for this model in this range.</p>
+{{/empty}}
+{{^empty}}
+{{>dashboard/readings}}
+<section class="strip" aria-label="Daily trend">
+  {{{chart}}}
+</section>
+<section class="strip" id="token-trend" aria-label="Token trend">
+  {{{tokenChart}}}
+</section>
+{{>dashboard/outcomes}}
+{{>dashboard/apis}}
+
+<section class="panel" aria-labelledby="model-routes">
+  <h2 id="model-routes" class="panel__title">Routes</h2>
+  <div class="table-wrap">
+    <table class="ledger">
+      {{>dashboard/bucket-head}}
+      <tbody>
+      {{#routes}}{{>dashboard/bucket-row}}{{/routes}}
+      {{^routes}}<tr><td class="state" colspan="10">None in this range.</td></tr>{{/routes}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="model-apis">
+  <h2 id="model-apis" class="panel__title">APIs</h2>
+  <div class="table-wrap">
+    <table class="ledger">
+      {{>dashboard/bucket-head}}
+      <tbody>
+      {{#apis}}{{>dashboard/bucket-row}}{{/apis}}
+      {{^apis}}<tr><td class="state" colspan="10">None in this range.</td></tr>{{/apis}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{/empty}}
+{{/error}}
+{{/view}}
+{{>dashboard/foot}}

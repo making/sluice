@@ -1,0 +1,11 @@
+{{#status.down}}
+<div class="cluster-band" role="status">
+  <strong>{{status.label}}.</strong>
+  <span class="mono">{{status.reason}}</span>
+  <span class="cluster-band__when">Last attempt at {{status.checkedAt}}.</span>
+  <a href="/" hx-boost="true">Retry</a>
+</div>
+{{/status.down}}
+{{^status.down}}
+<p class="cluster-state-line"><span class="cluster-state cluster-state--{{status.state}}"><span class="cluster-state__dot"></span>{{status.label}}</span></p>
+{{/status.down}}

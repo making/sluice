@@ -6,8 +6,8 @@ import java.time.Duration;
 import java.util.List;
 
 import am.ik.sluice.client.config.FilterConfig;
-import am.ik.sluice.client.gemfire.GemfireCluster;
-import am.ik.sluice.client.gemfire.GemfireSettings;
+import am.ik.sluice.gemfire.GemfireCluster;
+import am.ik.sluice.gemfire.GemfireSettings;
 import am.ik.sluice.client.usage.GemfireUsageSink;
 import am.ik.sluice.client.usage.LlmUsageRecorder;
 import am.ik.sluice.tunnel.TunnelBudget;

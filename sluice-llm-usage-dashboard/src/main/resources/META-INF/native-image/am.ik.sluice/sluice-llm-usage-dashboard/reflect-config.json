@@ -1,0 +1,110 @@
+[
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.ClusterStatus$StatusView",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$RangeOption",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Range",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$TotalsView",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$BucketView",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Overview",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Routes",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Route",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Models",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Model",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Clients",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Client",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Request",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Requests",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Hourly",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$HourlyWindowView",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$HourlyTotalsView",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$WindowOption",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	}
+]

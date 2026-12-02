@@ -42,10 +42,10 @@ cluster that is down are states of their own, never an error page.
 
 ## Shape (to settle)
 
-- A new Maven module `sluice-usage-dashboard`: Spring Boot 4.1, Mustache + htmx 4 as the
-  console (`.kb` notes, `WebConfig`'s content-hashed assets, compression), the page's chart
-  as server-rendered SVG or a small vendored script — no SPA, no CDN. A Rust wicket is the
-  other option, but the GemFire client is Java here.
+- A new Maven module `sluice-llm-usage-dashboard`: Spring Boot 4.1, Mustache + htmx 4 as
+  the console (`.kb` notes, `WebConfig`'s content-hashed assets, compression), the page's
+  chart as server-rendered SVG or a small vendored script — no SPA, no CDN. A Rust wicket
+  is the other option, but the GemFire client is Java here.
 - **Reuse the GemFire client**: `am.ik.sluice.client.gemfire` is in `sluice-client` today,
   and depending on `sluice-client` would drag the tunnel and the wasm runtime in. Extract
   it to a library module (`sluice-gemfire`: `grpc-netty`, netty, protobuf only) that

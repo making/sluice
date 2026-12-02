@@ -4,8 +4,8 @@ import java.nio.file.Path;
 import java.time.Duration;
 import java.util.Objects;
 
-import am.ik.sluice.client.gemfire.GemfireCluster;
-import am.ik.sluice.client.gemfire.GemfireSettings;
+import am.ik.sluice.gemfire.GemfireCluster;
+import am.ik.sluice.gemfire.GemfireSettings;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.context.SmartLifecycle;
 import org.springframework.context.annotation.Bean;

@@ -22,6 +22,10 @@
 			<artifactId>sluice-proto</artifactId>
 		</dependency>
 		<dependency>
+			<groupId>am.ik.sluice</groupId>
+			<artifactId>sluice-gemfire</artifactId>
+		</dependency>
+		<dependency>
 			<groupId>org.jspecify</groupId>
 			<artifactId>jspecify</artifactId>
 		</dependency>
@@ -66,6 +70,13 @@
 		<dependency>
 			<groupId>org.springframework.boot</groupId>
 			<artifactId>spring-boot-starter-grpc-client-test</artifactId>
+			<scope>test</scope>
+		</dependency>
+		<!-- the GemFire service and locator the usage tests run in process -->
+		<dependency>
+			<groupId>am.ik.sluice</groupId>
+			<artifactId>sluice-gemfire</artifactId>
+			<type>test-jar</type>
 			<scope>test</scope>
 		</dependency>
 		<dependency>

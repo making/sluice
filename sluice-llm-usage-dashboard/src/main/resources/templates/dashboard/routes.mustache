@@ -1,0 +1,19 @@
+{{>dashboard/head}}
+{{>dashboard/masthead}}
+{{#view}}
+<h1 class="page-title">Routes</h1>
+{{>dashboard/unreachable}}
+{{^error}}
+<p class="page-note">A route is one consumer today.</p>
+<div class="table-wrap">
+  <table class="ledger">
+    {{>dashboard/bucket-head-lastday}}
+    <tbody>
+    {{#routes}}{{>dashboard/bucket-row-lastday}}{{/routes}}
+    {{^routes}}<tr><td class="state" colspan="11">No routes in this range.</td></tr>{{/routes}}
+    </tbody>
+  </table>
+</div>
+{{/error}}
+{{/view}}
+{{>dashboard/foot}}

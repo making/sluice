@@ -1,0 +1,8 @@
+<section class="panel" aria-labelledby="outcomes">
+  <h2 id="outcomes" class="panel__title">Outcomes</h2>
+  {{#outcomeError}}<p class="state">{{outcomeError}}</p>{{/outcomeError}}
+  {{^outcomeError}}
+  {{{outcomeChart}}}
+  {{^outcomeChart}}<p class="state">No outcomes in this range.</p>{{/outcomeChart}}
+  {{/outcomeError}}
+</section>

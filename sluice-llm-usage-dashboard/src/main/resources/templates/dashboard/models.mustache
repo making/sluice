@@ -1,0 +1,18 @@
+{{>dashboard/head}}
+{{>dashboard/masthead}}
+{{#view}}
+<h1 class="page-title">Models</h1>
+{{>dashboard/unreachable}}
+{{^error}}
+<div class="table-wrap">
+  <table class="ledger">
+    {{>dashboard/bucket-head}}
+    <tbody>
+    {{#models}}{{>dashboard/bucket-row}}{{/models}}
+    {{^models}}<tr><td class="state" colspan="10">No models in this range.</td></tr>{{/models}}
+    </tbody>
+  </table>
+</div>
+{{/error}}
+{{/view}}
+{{>dashboard/foot}}

@@ -8,8 +8,8 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 
-import am.ik.sluice.client.gemfire.GemfireCluster;
-import am.ik.sluice.client.gemfire.GemfireException;
+import am.ik.sluice.gemfire.GemfireCluster;
+import am.ik.sluice.gemfire.GemfireException;
 import am.ik.sluice.usage.v1.proto.DailyUsage;
 import com.google.protobuf.Any;
 import com.google.protobuf.InvalidProtocolBufferException;

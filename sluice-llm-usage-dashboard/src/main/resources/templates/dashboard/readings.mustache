@@ -1,0 +1,14 @@
+<section class="readings" aria-label="Totals for the range">
+  <p class="reading reading--hero">
+    <span class="reading__label">Tokens</span>
+    <span class="reading__value">{{totals.tokens}}</span>
+  </p>
+  <dl class="reading-grid">
+    <div class="reading"><dt>Requests</dt><dd>{{totals.requests}}</dd></div>
+    <div class="reading"><dt>Errors</dt><dd>{{totals.errors}} <span class="reading__note">({{totals.errorRate}})</span></dd></div>
+    <div class="reading"><dt>Input</dt><dd>{{totals.input}}</dd></div>
+    <div class="reading"><dt>Output</dt><dd>{{totals.output}}</dd></div>
+    <div class="reading"><dt>Cache read</dt><dd>{{totals.cacheRead}}</dd></div>
+    <div class="reading"><dt>Cache creation</dt><dd>{{totals.cacheCreation}}</dd></div>
+  </dl>
+</section>

@@ -1,0 +1,60 @@
+{{>dashboard/head}}
+{{>dashboard/masthead}}
+{{#view}}
+<h1 class="page-title">Overview</h1>
+{{>dashboard/unreachable}}
+{{^error}}
+{{>dashboard/readings}}
+
+{{#empty}}
+<p class="state">No requests in this range.</p>
+{{/empty}}
+{{^empty}}
+<section class="strip" aria-label="Daily trend">
+  {{{chart}}}
+</section>
+<section class="strip" id="token-trend" aria-label="Token trend">
+  {{{tokenChart}}}
+</section>
+{{>dashboard/outcomes}}
+{{>dashboard/apis}}
+<div class="chart-pair">
+  <section class="panel" aria-labelledby="route-bars">
+    <h2 id="route-bars" class="panel__title">Top routes by tokens</h2>
+    {{{routeBars}}}
+  </section>
+  <section class="panel" aria-labelledby="model-bars">
+    <h2 id="model-bars" class="panel__title">Top models by tokens</h2>
+    {{{modelBars}}}
+  </section>
+</div>
+{{/empty}}
+
+<section class="panel" aria-labelledby="top-routes">
+  <h2 id="top-routes" class="panel__title">Top routes</h2>
+  <div class="table-wrap">
+    <table class="ledger">
+      {{>dashboard/bucket-head}}
+      <tbody>
+      {{#routes}}{{>dashboard/bucket-row}}{{/routes}}
+      {{^routes}}<tr><td class="state" colspan="10">No routes in this range.</td></tr>{{/routes}}
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<section class="panel" aria-labelledby="top-models">
+  <h2 id="top-models" class="panel__title">Top models</h2>
+  <div class="table-wrap">
+    <table class="ledger">
+      {{>dashboard/bucket-head}}
+      <tbody>
+      {{#models}}{{>dashboard/bucket-row}}{{/models}}
+      {{^models}}<tr><td class="state" colspan="10">No models in this range.</td></tr>{{/models}}
+      </tbody>
+    </table>
+  </div>
+</section>
+{{/error}}
+{{/view}}
+{{>dashboard/foot}}

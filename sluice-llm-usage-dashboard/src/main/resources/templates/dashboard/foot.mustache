@@ -1,0 +1,44 @@
+</main>
+
+<footer class="foot">
+  <p>Read-only. Days and ranges are UTC; request times are local.</p>
+</footer>
+<script>
+  (() => {
+    const bar = document.getElementById('progress');
+    if (!bar) return;
+    let pending = 0;
+    // the status poll and the token legend's in-place chart swap must not flash the bar
+    const isQuiet = (event) => {
+      const target = event.target;
+      return target instanceof Element
+        && (target.id === 'cluster-status' || target.closest('#cluster-status') || target.closest('#token-trend'));
+    };
+    document.body.addEventListener('htmx:before:request', (event) => {
+      if (isQuiet(event)) return;
+      pending += 1;
+      bar.hidden = false;
+      bar.classList.add('is-active');
+    });
+    // htmx 4 has no finally event: after:request fires when the request is over either way
+    document.body.addEventListener('htmx:after:request', (event) => {
+      if (isQuiet(event)) return;
+      pending = Math.max(0, pending - 1);
+      if (pending === 0) {
+        bar.classList.remove('is-active');
+        window.setTimeout(() => { if (!bar.classList.contains('is-active')) bar.hidden = true; }, 180);
+      }
+    });
+    document.body.addEventListener('htmx:error', () => {
+      pending = 0;
+      bar.classList.remove('is-active');
+      bar.hidden = true;
+      const status = document.getElementById('cluster-status');
+      if (status) {
+        status.innerHTML = '<div class="cluster-band" role="status"><strong>The server did not answer.</strong> <a href="/">Retry</a></div>';
+      }
+    });
+  })();
+</script>
+</body>
+</html>

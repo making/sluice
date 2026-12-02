@@ -1,7 +1,8 @@
 # LLM usage persistence
 
 The cluster's production setup (extension, mTLS, regions, descriptor, indexes, checks) is
-[.kb/llm-usage-gemfire-setup.md](llm-usage-gemfire-setup.md).
+[.kb/llm-usage-gemfire-setup.md](llm-usage-gemfire-setup.md); the read-only dashboard that
+reads the same regions is [.kb/llm-usage-dashboard.md](llm-usage-dashboard.md).
 
 `llm-usage` counts tokens in Micrometer; with a sink it also persists what it read: one
 detail record per request and one daily aggregate per client, boot, day, route, API and

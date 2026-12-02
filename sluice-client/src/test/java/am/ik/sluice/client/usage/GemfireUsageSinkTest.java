@@ -4,10 +4,10 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 
-import am.ik.sluice.client.gemfire.GemfireCluster;
-import am.ik.sluice.client.gemfire.GemfireException;
-import am.ik.sluice.client.gemfire.GemfireSettings;
-import am.ik.sluice.client.gemfire.MockGemfireServer;
+import am.ik.sluice.gemfire.GemfireCluster;
+import am.ik.sluice.gemfire.GemfireException;
+import am.ik.sluice.gemfire.GemfireSettings;
+import am.ik.sluice.gemfire.MockGemfireServer;
 import am.ik.sluice.usage.v1.proto.DailyUsage;
 import com.google.protobuf.Any;
 import org.junit.jupiter.api.Test;

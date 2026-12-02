@@ -1,0 +1,13 @@
+<tr>
+  <th scope="row">{{#href}}<a href="{{href}}" hx-boost="true">{{name}}</a>{{/href}}{{^href}}{{name}}{{/href}}</th>
+  <td class="num">{{requests}}</td>
+  <td class="num">{{errors}}</td>
+  <td class="num">{{errorRate}}</td>
+  <td class="num">{{input}}</td>
+  <td class="num">{{output}}</td>
+  <td class="num">{{cacheRead}}</td>
+  <td class="num">{{cacheCreation}}</td>
+  <td class="num">{{tokens}}</td>
+  <td class="num">{{share}}</td>
+  <td class="num">{{#lastDay}}{{lastDay}}{{/lastDay}}{{^lastDay}}—{{/lastDay}}</td>
+</tr>

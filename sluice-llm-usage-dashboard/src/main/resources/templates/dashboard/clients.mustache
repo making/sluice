@@ -1,0 +1,19 @@
+{{>dashboard/head}}
+{{>dashboard/masthead}}
+{{#view}}
+<h1 class="page-title">Clients</h1>
+{{>dashboard/unreachable}}
+{{^error}}
+<p class="page-note">A client is a tunnel identity: the id its streams carry.</p>
+<div class="table-wrap">
+  <table class="ledger">
+    {{>dashboard/bucket-head}}
+    <tbody>
+    {{#clients}}{{>dashboard/bucket-row}}{{/clients}}
+    {{^clients}}<tr><td class="state" colspan="10">No clients in this range.</td></tr>{{/clients}}
+    </tbody>
+  </table>
+</div>
+{{/error}}
+{{/view}}
+{{>dashboard/foot}}

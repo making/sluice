@@ -7,8 +7,8 @@ import java.util.List;
 import java.util.Objects;
 import java.util.UUID;
 
-import am.ik.sluice.client.gemfire.GemfireCluster;
-import am.ik.sluice.client.gemfire.GemfireSettings;
+import am.ik.sluice.gemfire.GemfireCluster;
+import am.ik.sluice.gemfire.GemfireSettings;
 import am.ik.sluice.gemfire.v1.proto.QueryValue;
 import am.ik.sluice.gemfire.v1.proto.Value;
 import am.ik.sluice.usage.v1.proto.DailyUsage;

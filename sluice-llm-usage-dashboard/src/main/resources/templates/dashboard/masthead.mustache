@@ -1,0 +1,57 @@
+<header class="masthead">
+  <a class="brand" href="/?{{navQuery}}" hx-boost="true">
+    <span class="brand__name">sluice</span><span class="brand__sub">llm usage</span>
+  </a>
+  <nav class="nav" aria-label="Views">
+    <a class="nav__link{{#navOverview}} is-current{{/navOverview}}" href="/?{{navQuery}}" hx-boost="true">Overview</a>
+    <a class="nav__link{{#navRoutes}} is-current{{/navRoutes}}" href="/routes?{{navQuery}}" hx-boost="true">Routes</a>
+    <a class="nav__link{{#navModels}} is-current{{/navModels}}" href="/models?{{navQuery}}" hx-boost="true">Models</a>
+    <a class="nav__link{{#navClients}} is-current{{/navClients}}" href="/clients?{{navQuery}}" hx-boost="true">Clients</a>
+    {{#recentEnabled}}
+    <a class="nav__link{{#navRequests}} is-current{{/navRequests}}" href="/requests?{{navQuery}}" hx-boost="true">Recent requests</a>
+    {{/recentEnabled}}
+  </nav>
+  <div class="modes" role="group" aria-label="Granularity">
+    <a class="mode{{#dailyMode}} is-current{{/dailyMode}}" href="{{path}}?{{dailyQuery}}" hx-boost="true"{{#dailyMode}} aria-current="true"{{/dailyMode}}>Daily</a>
+    <a class="mode{{#hourlyMode}} is-current{{/hourlyMode}}" href="{{path}}?{{hourlyQuery}}" hx-boost="true"{{#hourlyMode}} aria-current="true"{{/hourlyMode}}>Hourly</a>
+  </div>
+  <a class="refresh" href="{{refreshUrl}}" hx-get="{{refreshUrl}}" hx-target="#main" hx-select="#main" hx-swap="outerHTML" title="Reload this page">Refresh</a>
+</header>
+
+<div id="cluster-status" class="cluster-status" hx-get="/status" hx-trigger="every 10s" hx-swap="innerHTML">
+  {{>dashboard/status}}
+</div>
+
+{{^hourlyMode}}
+<div class="range-bar">
+  <form class="range" action="{{view.range.action}}" method="get" hx-boost="true">
+    <input type="hidden" name="range" value="custom">
+    <label class="range__field">From
+      <input type="date" name="from" value="{{view.range.from}}">
+    </label>
+    <label class="range__field">To
+      <input type="date" name="to" value="{{view.range.to}}">
+    </label>
+    <button class="range__apply" type="submit">Apply</button>
+  </form>
+  <div class="presets" role="group" aria-label="Range presets">
+    {{#view.range.options}}
+    <a class="preset{{#selected}} is-current{{/selected}}" href="{{href}}" hx-boost="true"{{#selected}} aria-current="true"{{/selected}}>{{label}}</a>
+    {{/view.range.options}}
+  </div>
+  <p class="range__note">{{view.range.label}}</p>
+</div>
+{{/hourlyMode}}
+
+{{#hourlyMode}}
+<div class="range-bar">
+  <div class="presets" role="group" aria-label="Window">
+    {{#hourlyWindows}}
+    <a class="preset{{#selected}} is-current{{/selected}}" href="{{href}}" hx-boost="true"{{#selected}} aria-current="true"{{/selected}}>{{label}}</a>
+    {{/hourlyWindows}}
+  </div>
+  <p class="range__note">{{hourlyWindowLabel}} · hours are local time</p>
+</div>
+{{/hourlyMode}}
+
+<main id="main" class="main">

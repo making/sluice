@@ -17,8 +17,10 @@
 
 	<modules>
 		<module>sluice-proto</module>
+		<module>sluice-gemfire</module>
 		<module>sluice-server</module>
 		<module>sluice-client</module>
+		<module>sluice-llm-usage-dashboard</module>
 		<module>sluice-example-upstream</module>
 		<module>sluice-it</module>
 	</modules>
@@ -45,6 +47,17 @@
 				<groupId>am.ik.sluice</groupId>
 				<artifactId>sluice-client</artifactId>
 				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>am.ik.sluice</groupId>
+				<artifactId>sluice-gemfire</artifactId>
+				<version>${project.version}</version>
+			</dependency>
+			<dependency>
+				<groupId>am.ik.sluice</groupId>
+				<artifactId>sluice-gemfire</artifactId>
+				<version>${project.version}</version>
+				<type>test-jar</type>
 			</dependency>
 			<dependency>
 				<groupId>com.tngtech.archunit</groupId>

@@ -1,0 +1,24 @@
+{{>dashboard/head}}
+{{>dashboard/masthead}}
+{{#view}}
+{{^navOverview}}<p class="crumb"><a href="{{path}}?{{hourlyQuery}}" hx-boost="true">{{navTitle}}</a></p>{{/navOverview}}
+<h1 class="page-title">{{title}}</h1>
+{{>dashboard/unreachable}}
+{{^error}}
+{{#empty}}
+<p class="state">No requests in this window.</p>
+{{/empty}}
+{{^empty}}
+{{>dashboard/readings}}
+<section class="strip" aria-label="Requests per hour">
+  {{{requestsChart}}}
+</section>
+<section class="strip" id="token-trend" aria-label="Tokens per hour">
+  {{{tokenChart}}}
+</section>
+{{>dashboard/outcomes}}
+{{>dashboard/apis}}
+{{/empty}}
+{{/error}}
+{{/view}}
+{{>dashboard/foot}}
