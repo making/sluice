@@ -45,7 +45,7 @@ holding both message types doubles the sums). Create them once, online:
 gfsh> create region --name=sluice_llm_usage \
         --type=PARTITION_PERSISTENT --redundant-copies=1 \
         --enable-statistics=true \
-        --entry-time-to-live-expiration=7776000 \
+        --entry-time-to-live-expiration=5184000 \
         --entry-time-to-live-expiration-action=destroy
 gfsh> create region --name=sluice_llm_usage_daily \
         --type=PARTITION_PERSISTENT --redundant-copies=1 \
@@ -56,7 +56,7 @@ gfsh> create region --name=sluice_llm_usage_daily \
   --enable-time-statistics`). Without it expiration fails: "Statistics must be enabled for
   expiration".
 - The default expiration action is `invalidate`, which leaves a tombstone the entry count
-  still counts; `destroy` is what retention means. `7776000` seconds is 90 days; choose your
+  still counts; `destroy` is what retention means. `5184000` seconds is 60 days; choose your
   own, or omit the TTL and sweep (below).
 - `redundant-copies=1` survives one member's loss. Sizing: a detail record is a few hundred
   bytes, a daily aggregate about one; the daily region is small, the detail region grows
@@ -158,8 +158,10 @@ creates and removes nothing: the regions and the descriptor must exist.
 ## 8. Retention and operations
 
 - **TTL (preferred)**: the `entry-time-to-live-expiration` above destroys detail entries
-  after 90 days. Changing it on a live region needs the region recreated, or
-  `alter region` where supported; a TTL update applies to entries written after it.
+  after 60 days. It changes online:
+  `alter region --name=/sluice_llm_usage --entry-time-to-live-expiration=<seconds>
+  --entry-time-to-live-expiration-action=destroy` (verified). Entries written before the
+  change keep the TTL they were written with; the new one applies to entries written after.
 - **Sweep**: without a TTL, periodically read the region's keys (`KeySetStream`) and remove
   the ones past the window (`RemoveStream`). Each client writes its own keys
   (`v1|<client>|<boot>|...`), so a client can sweep only its own.

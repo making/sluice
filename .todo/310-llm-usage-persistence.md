@@ -96,7 +96,7 @@ whole region, so `r.model` / `r.input_tokens` match both types and the aggregate
 gfsh> create region --name=sluice_llm_usage \
         --type=PARTITION_PERSISTENT --redundant-copies=1 \
         --enable-statistics=true \
-        --entry-time-to-live-expiration=7776000 \
+        --entry-time-to-live-expiration=5184000 \
         --entry-time-to-live-expiration-action=destroy
 gfsh> create region --name=sluice_llm_usage_daily \
         --type=PARTITION_PERSISTENT --redundant-copies=1 \

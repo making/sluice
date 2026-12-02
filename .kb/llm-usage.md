@@ -81,7 +81,7 @@ matches both message types and the sums double. Create them in `gfsh` (no restar
 gfsh> create region --name=sluice_llm_usage \
         --type=PARTITION_PERSISTENT --redundant-copies=1 \
         --enable-statistics=true \
-        --entry-time-to-live-expiration=7776000 \
+        --entry-time-to-live-expiration=5184000 \
         --entry-time-to-live-expiration-action=destroy
 gfsh> create region --name=sluice_llm_usage_daily \
         --type=PARTITION_PERSISTENT --redundant-copies=1 \
@@ -90,7 +90,7 @@ gfsh> create region --name=sluice_llm_usage_daily \
 
 `--enable-statistics` is a **region** attribute; without it expiration fails ("Statistics
 must be enabled for expiration"). The default action is `invalidate`, which leaves a
-tombstone the entry count still counts; `destroy` is what retention means. `7776000` is 90
+tombstone the entry count still counts; `destroy` is what retention means. `5184000` is 60
 days. Without a TTL, sweep with `KeySetStream` + `RemoveStream`, or use period regions.
 
 Keys:
