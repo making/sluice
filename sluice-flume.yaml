@@ -1,8 +1,8 @@
-image: ghcr.io/making/sluice/sluice-flume@sha256:fb996f2a5cd99aa40f6c6f65cf514472a2bfb64439566d536628772100d9ffef
-git_revision: 2afba967d75e4c7a143df5097cfb87637b52c2c2
+image: ghcr.io/making/sluice/sluice-flume@sha256:fdbdbe90dc32e0a2f2ee4eb441c9ba529f3ea8d425df8494b012421f0ca03018
+git_revision: 6fdd379e931f82a63f8fe2468a379926ba65b824
 deployment:
   image:
     repository: ghcr.io/making/sluice/sluice-flume
-    digest: sha256:fb996f2a5cd99aa40f6c6f65cf514472a2bfb64439566d536628772100d9ffef
+    digest: sha256:fdbdbe90dc32e0a2f2ee4eb441c9ba529f3ea8d425df8494b012421f0ca03018
   podLabels:
-    github.com/revision: 2afba967d75e4c7a143df5097cfb87637b52c2c2
+    github.com/revision: 6fdd379e931f82a63f8fe2468a379926ba65b824
