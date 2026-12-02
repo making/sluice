@@ -10,6 +10,7 @@ import java.util.Objects;
 import org.jspecify.annotations.Nullable;
 
 import am.ik.sluice.client.config.FilterConfig;
+import am.ik.sluice.client.usage.LlmUsageSink;
 import am.ik.sluice.tunnel.TunnelBudget;
 import io.micrometer.core.instrument.MeterRegistry;
 
@@ -36,6 +37,10 @@ public final class Filters {
 
 	private final ResourceLoader resourceLoader;
 
+	private final LlmUsageSink llmUsageSink;
+
+	private final String clientId;
+
 	private long reservedBytes;
 
 	/** The most plugins on one route. */
@@ -46,7 +51,9 @@ public final class Filters {
 		this.meters = Objects.requireNonNull(builder.meters, "meters is required");
 		this.budget = Objects.requireNonNull(builder.budget, "budget is required");
 		this.resourceLoader = builder.resourceLoader;
-		register(LlmUsageFilter.factory());
+		this.llmUsageSink = builder.llmUsageSink;
+		this.clientId = builder.clientId;
+		register(LlmUsageFilter.factory(this.llmUsageSink, this.clientId));
 		register(HeadersFilter.factory());
 		register(CorsFilter.factory());
 		register(CompressionFilter.factory());
@@ -82,6 +89,10 @@ public final class Filters {
 
 		private ResourceLoader resourceLoader = new DefaultResourceLoader();
 
+		private LlmUsageSink llmUsageSink = LlmUsageSink.none();
+
+		private String clientId = "";
+
 		private Builder() {
 		}
 
@@ -110,6 +121,18 @@ public final class Filters {
 		/** Resolves where plugins are read from; defaults to the JDK's URL handlers. */
 		public Builder resourceLoader(ResourceLoader resourceLoader) {
 			this.resourceLoader = resourceLoader;
+			return this;
+		}
+
+		/** Where the {@code llm-usage} filter records; by default nothing. */
+		public Builder llmUsageSink(LlmUsageSink llmUsageSink) {
+			this.llmUsageSink = llmUsageSink;
+			return this;
+		}
+
+		/** This client's identity, which the {@code llm-usage} records carry. */
+		public Builder clientId(String clientId) {
+			this.clientId = clientId;
 			return this;
 		}
 

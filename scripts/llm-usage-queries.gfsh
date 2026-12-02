@@ -1,0 +1,86 @@
+# OQL over the llm-usage regions, for gfsh. The cluster setup is in
+# .kb/llm-usage-gemfire-setup.md.
+#
+# Connect first (the locator's membership port, TLS and the security properties as your
+# cluster needs them):
+#   connect --locator=<locator>[<port>] --use-ssl --security-properties-file=<file>
+# then:
+#   run --file=scripts/llm-usage-queries.gfsh
+#
+# gfsh takes no positional parameters: the literals below (a day, an epoch window, a client
+# id, a request id) are examples; edit them for your data. A result is capped at 100 rows by
+# default (--limit=N). Field access, and so these queries, needs the usage descriptor
+# deployed (list protobuf-types).
+#
+# Aggregate arithmetic is not OQL: SUM(x) * 1.0 / SUM(y) fails ("projected column not
+# present in group by clause"); project the sums and compute the ratio outside. Keep a `;`
+# out of these lines too: gfsh splits on it even inside quotes.
+
+echo --string="== daily: totals per day =="
+query --query="SELECT d.day AS day, SUM(d.requests) AS requests, SUM(d.errors) AS errors, SUM(d.input_tokens) AS input, SUM(d.output_tokens) AS output FROM /sluice_llm_usage_daily d GROUP BY d.day"
+
+echo --string="== daily: per model =="
+query --query="SELECT d.model AS model, SUM(d.requests) AS requests, SUM(d.errors) AS errors, SUM(d.input_tokens) AS input, SUM(d.output_tokens) AS output, SUM(d.cache_read_tokens) AS cache_read, SUM(d.cache_creation_tokens) AS cache_creation FROM /sluice_llm_usage_daily d GROUP BY d.model"
+
+echo --string="== daily: per route (a route per user today) =="
+query --query="SELECT d.route AS route, SUM(d.requests) AS requests, SUM(d.errors) AS errors, SUM(d.input_tokens) AS input, SUM(d.output_tokens) AS output FROM /sluice_llm_usage_daily d GROUP BY d.route"
+
+echo --string="== daily: per route and day =="
+query --query="SELECT d.route AS route, d.day AS day, SUM(d.requests) AS requests, SUM(d.errors) AS errors FROM /sluice_llm_usage_daily d GROUP BY d.route, d.day"
+
+echo --string="== daily: per route/api/model (a route per user today) =="
+query --query="SELECT d.route AS route, d.api AS api, d.model AS model, SUM(d.requests) AS requests, SUM(d.errors) AS errors FROM /sluice_llm_usage_daily d GROUP BY d.route, d.api, d.model"
+
+echo --string="== daily: per client =="
+query --query="SELECT d.client_id AS client, SUM(d.requests) AS requests, SUM(d.input_tokens) AS input, SUM(d.output_tokens) AS output FROM /sluice_llm_usage_daily d GROUP BY d.client_id"
+
+echo --string="== daily: per client and model =="
+query --query="SELECT d.client_id AS client, d.model AS model, SUM(d.requests) AS requests FROM /sluice_llm_usage_daily d GROUP BY d.client_id, d.model"
+
+echo --string="== daily: one day (edit the day) =="
+query --query="SELECT d.model AS model, SUM(d.requests) AS requests, SUM(d.errors) AS errors FROM /sluice_llm_usage_daily d WHERE d.day = '2026-12-02' GROUP BY d.model"
+
+echo --string="== daily: a day range (day sorts as YYYY-MM-DD) =="
+query --query="SELECT d.day AS day, SUM(d.requests) AS requests FROM /sluice_llm_usage_daily d WHERE d.day >= '2026-12-01' AND d.day <= '2026-12-31' GROUP BY d.day"
+
+echo --string="== daily: top models by requests =="
+query --query="SELECT d.model AS model, SUM(d.requests) AS requests FROM /sluice_llm_usage_daily d GROUP BY d.model ORDER BY requests DESC LIMIT 10"
+
+echo --string="== daily: one client's days (edit the client id) =="
+query --query="SELECT d.client_id AS client, d.day AS day, d.model AS model, SUM(d.requests) AS requests FROM /sluice_llm_usage_daily d WHERE d.client_id = '<client-id>' GROUP BY d.client_id, d.day, d.model"
+
+echo --string="== daily: key count =="
+query --query="SELECT COUNT(*) AS keys FROM /sluice_llm_usage_daily d"
+
+echo --string="== detail: total =="
+query --query="SELECT COUNT(*) AS requests FROM /sluice_llm_usage r"
+
+echo --string="== detail: one day (epoch millis, 1796169600000..1796256000000 is 2026-12-02 UTC) =="
+query --query="SELECT COUNT(*) AS requests FROM /sluice_llm_usage r WHERE r.started_at >= 1796169600000 AND r.started_at < 1796256000000"
+
+echo --string="== detail: outcomes of a day =="
+query --query="SELECT r.outcome AS outcome, COUNT(*) AS requests FROM /sluice_llm_usage r WHERE r.started_at >= 1796169600000 AND r.started_at < 1796256000000 GROUP BY r.outcome"
+
+echo --string="== detail: failures of a day =="
+query --query="SELECT r.model AS model, r.outcome AS outcome, COUNT(*) AS requests FROM /sluice_llm_usage r WHERE r.started_at >= 1796169600000 AND r.started_at < 1796256000000 AND (r.outcome = 'error' OR r.outcome LIKE 'status_%') GROUP BY r.model, r.outcome"
+
+echo --string="== detail: tokens per model of a day =="
+query --query="SELECT r.model AS model, SUM(r.input_tokens) AS input, SUM(r.output_tokens) AS output FROM /sluice_llm_usage r WHERE r.started_at >= 1796169600000 AND r.started_at < 1796256000000 GROUP BY r.model"
+
+echo --string="== detail: slow requests =="
+query --query="SELECT r.path AS path, r.model AS model, r.duration_ms AS duration FROM /sluice_llm_usage r WHERE r.duration_ms >= 1000 LIMIT 20"
+
+echo --string="== detail: per path =="
+query --query="SELECT r.path AS path, COUNT(*) AS requests FROM /sluice_llm_usage r GROUP BY r.path"
+
+echo --string="== detail: latest 10 =="
+query --query="SELECT r.started_at AS started, r.request_id AS request, r.client_id AS client, r.model AS model, r.outcome AS outcome, r.duration_ms AS duration FROM /sluice_llm_usage r ORDER BY started_at DESC LIMIT 10"
+
+echo --string="== detail: per route =="
+query --query="SELECT r.route AS route, COUNT(*) AS requests, SUM(r.input_tokens) AS input, SUM(r.output_tokens) AS output FROM /sluice_llm_usage r GROUP BY r.route"
+
+echo --string="== detail: per client =="
+query --query="SELECT r.client_id AS client, COUNT(*) AS requests FROM /sluice_llm_usage r GROUP BY r.client_id"
+
+echo --string="== detail: one request (edit the request id) =="
+query --query="SELECT r.request_id AS request, r.model AS model, r.outcome AS outcome, r.status AS status, r.input_tokens AS input, r.output_tokens AS output FROM /sluice_llm_usage r WHERE r.request_id = '<request-id>'"

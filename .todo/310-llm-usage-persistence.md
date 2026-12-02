@@ -387,7 +387,87 @@ gf 'list protobuf-types'   # none
 - Validate the xDS port (locator ADS/EDS, ACK/NACK, failover) against a mock and the real
   locators; the Rust demo is the reference.
 - Decide whether detail is kept (TTL) or daily only.
-- Consumer attribution: salted hash of the API key (`credential`) is a proposal, not decided.
+- Consumer attribution: routes per user now (`route` + `client_id`); `credential` reserved
+  (see "Decided").
 - Query performance on a large detail region; indexes verified but composite/nested untested.
 - Native image: the sink is optional and off by default; check the client native test if it is
   enabled (new protobuf/gRPC/TLS code is reachable in the image).
+
+## Implemented (2026-12-02)
+
+- `sluice-proto`: `gemfire/v1/gemfire.proto` (with `Query`), the three envoy xDS protos,
+  `sluice/usage/v1/llm_usage.proto`; the build writes the descriptor to
+  `target/classes/META-INF/gemfire/protobuf/sluice-llm-usage.desc` and attaches
+  `sluice-proto-<version>-gemfire-types.jar` for `gfsh deploy`.
+- `sluice-client/gemfire`: `GemfireCluster` (servers or locators, round-robin, set-aside,
+  retry classes, streams, `Query`), `LocatorFollower` (ADS/EDS, ACK/NACK, order,
+  1s -> 30s backoff, known servers kept), PEM TLS/mTLS (`server-name` overrides every
+  address; unset verifies each address as itself, an IP against its IP SAN), a PKCS#1 RSA
+  key read as PKCS#8.
+- `sluice-client/usage`: `LlmUsageSink` (none/gemfire), `LlmUsageRecorder` (bounded queue,
+  one batch in flight, 1s -> 30s backoff, drop/give-up counts, daemon, stop within grace),
+  `GemfireUsageSink` (detail `PutStream`, daily `Get` -> `PutIfAbsent`/`ReplaceIf` guarded by
+  `last_seq`), `LlmUsageProperties`/`LlmUsageConfiguration` (`sluice.client.llm-usage.*`).
+- `LlmUsageFilter`: records `client_id`, `request_id` (X-Request-Id/X-Correlation-Id, else
+  UUID), `started_at`/`ended_at`/`duration_ms`, `status`, `path`, raw model; at `onEnd`, at
+  non-2xx/encoded/other_type, and at `abandon` (once). No record is built when the sink is
+  `none`.
+- Docs: `.kb/llm-usage.md`, README (filter bullet, "LLM usage storage" table),
+  `.kb/metrics.md`.
+- Tests (all in `sluice-client`, in-process service + locator): 13 in
+  `GemfireClusterTest` (round-robin, failover, closed port, missing region, swaps, streams,
+  query, xDS ACK/NACK/empty answer/order, mTLS, PKCS#1), `GemfireUsageSinkTest` (idempotent
+  resend, later batch, stale batch, boots, missing region, key escaping),
+  `LlmUsageRecorderTest` (drops, retry, give-up, graceful stop, nothing before start),
+  `LlmUsageIsolationTest` (unreachable cluster: identical relay, drops counted, start and
+  stop bounded), and `LlmUsageFilterTest` recording cases.
+- Real cluster (read-only; no region/index/descriptor touched): xDS ADS/EDS through one
+  locator's gRPC port with the Vault-issued mTLS pair advertised the three servers;
+  `EntryCount`, `KeySetStream` and `Query` all succeeded, calls going round the servers.
+  `server-name` must stay unset there: each server's certificate names its own IP, and one
+  name cannot match all three.
+- The sink's real-channel case lives in `sluice-client` (a Netty channel to an in-process
+  service), not duplicated in `sluice-it`: it needs no full stack.
+
+### Verified on the real cluster (2026-12-02, write path)
+
+With permission, two `PARTITION_PERSISTENT` test regions, the descriptor from the build,
+and two range indexes were created, then removed (regions, indexes, `undeploy`; the
+cluster is back to its original regions and no protobuf types). The sink went through the
+locator's xDS with mTLS: a batch of three records and a resend left 3 detail entries
+(idempotent) and two daily aggregates with exact sums (`requests=2, errors=1, input=13` and
+`1,0,7`), `last_seq` 2 and 3; `Get` parsed both `Any` values; the OQL `GROUP BY` query with
+a `$1` parameter returned the exact rows. Aggregates come back as `int32` while they fit
+and `int64` past that (checked with 7,000,000,000: no overflow).
+
+### Decided
+
+- Consumer attribution: routes are per user today, so `route` + `client_id` attribute the
+  usage; `credential` stays a reserved, always-empty field for a future key-based split
+  (a salted hash, never the key).
+
+### Verified on a native image (2026-12-02)
+
+`GemfireUsageNativeTest` (env-gated: `SLUICE_GEMFIRE_VERIFY_*`) ran under `-PnativeTest`
+against the real cluster: xDS through the locator, mTLS, detail puts, the idempotent resend,
+two daily aggregates with `last_seq`, and an OQL `GROUP BY` aggregate all succeeded on the
+image (Netty TLS included, no extra reachability metadata). It skips in CI (no env).
+
+Full stack, manual: the native client image (`-Pnative`) with `sink=gemfire` and the
+`llm-usage` filter ran against the JVM sluice server (gRPC 8001, data plane 18000, token),
+serving `localhost` to a real OpenAI compatible upstream. Two `POST /v1/chat/completions`
+went through the tunnel (200, usage 34/172 and 35/20): the detail region got 2 records
+(`route=localhost`, `api=openai`, model `deepseek-v4.1-flash`, outcome `complete`), the daily
+aggregate 1 key with `requests=2, input=69, output=192, last_seq=2`; the client's
+`sluice_client_filter_llm_tokens_total` (69/192) and the store's numbers agree. No errors in
+either log.
+
+Test resources `sluice-llm-native`, `sluice-llm-native-daily`, their indexes and the
+deployed descriptor are still in the cluster (and the local server/client running) for a
+manual look, to be removed on the maintainer's word.
+
+### Still open
+
+- Nothing blocking.
+- Detail retention versus daily only: `detail=false` exists; the default keeps both.
+- Native image with `sink=gemfire` is not exercised by CI (the sink is off by default).

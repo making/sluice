@@ -12,6 +12,8 @@ import io.micrometer.prometheusmetrics.PrometheusMeterRegistry;
 import org.junit.jupiter.api.Test;
 
 import am.ik.sluice.client.config.FilterConfig;
+import am.ik.sluice.client.usage.LlmUsageRecord;
+import am.ik.sluice.client.usage.LlmUsageSink;
 import am.ik.sluice.tunnel.TunnelBudget;
 
 import org.springframework.util.unit.DataSize;
@@ -39,11 +41,75 @@ class LlmUsageFilterTest {
 	}
 
 	private static UpstreamFilter filter(MeterRegistry registry, FilterConfig... uses) {
+		return filter(registry, LlmUsageSink.none(), uses);
+	}
+
+	private static UpstreamFilter filter(MeterRegistry registry, LlmUsageSink sink, FilterConfig... uses) {
 		return Filters.builder()
 			.meters(registry)
 			.budget(TunnelBudget.unlimited())
+			.llmUsageSink(sink)
+			.clientId("client-1")
 			.build()
 			.forRoute("route.test", List.of(uses));
+	}
+
+	/** The records the filter offers the sink. */
+	private static final class RecordingSink implements LlmUsageSink {
+
+		private final List<LlmUsageRecord> records = new java.util.concurrent.CopyOnWriteArrayList<>();
+
+		@Override
+		public void record(LlmUsageRecord record) {
+			this.records.add(record);
+		}
+
+	}
+
+	private static UpstreamFilter.Headers headers(Map<String, List<String>> values) {
+		return new UpstreamFilter.Headers() {
+
+			@Override
+			public List<String> values(String name) {
+				return values.getOrDefault(name, List.of());
+			}
+
+			@Override
+			public void set(String name, String value) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public void add(String name, String value) {
+				throw new UnsupportedOperationException();
+			}
+
+			@Override
+			public void remove(String name) {
+			}
+
+			@Override
+			public List<String> lines() {
+				return List.of();
+			}
+
+			@Override
+			public void replaceLines(List<String> lines) {
+				throw new UnsupportedOperationException();
+			}
+
+		};
+	}
+
+	private static UpstreamFilter.Request request(String path) {
+		return UpstreamFilter.Request.builder()
+			.route("route.test")
+			.address("upstream")
+			.method("POST")
+			.target(path)
+			.host("upstream")
+			.bodyFollows(true)
+			.build();
 	}
 
 	private static FilterConfig.Builder usage() {
@@ -252,6 +318,53 @@ class LlmUsageFilterTest {
 			.upstream())
 			.isEqualTo("POST /v1/chat/completions HTTP/1.1\r\nHost: a\r\nContent-Length: " + added.length() + "\r\n\r\n"
 					+ added);
+	}
+
+	@Test
+	void eachRecordedOutcomeReachesTheSinkOnce() throws Exception {
+		RecordingSink sink = new RecordingSink();
+		UpstreamFilter filter = filter(new SimpleMeterRegistry(), sink, usage().build());
+		List<String> responses = List.of(
+				json("{\"model\":\"gpt-4o\",\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}"),
+				"HTTP/1.1 429 Too Many Requests\r\nContent-Type: application/json\r\nContent-Length: 2\r\n\r\n{}",
+				"HTTP/1.1 204 No Content\r\n\r\n");
+		List<String> paths = List.of("/v1/chat/completions", "/v1/chat/completions", "/v1/chat/completions");
+		for (int i = 0; i < responses.size(); i++) {
+			FilterTests.relayed(filter, "POST", paths.get(i), responses.get(i), 1024);
+		}
+
+		assertThat(sink.records).hasSize(3);
+		LlmUsageRecord complete = sink.records.get(0);
+		assertThat(complete.clientId()).isEqualTo("client-1");
+		assertThat(complete.route()).isEqualTo("route.test");
+		assertThat(complete.api()).isEqualTo("openai");
+		assertThat(complete.model()).isEqualTo("gpt-4o");
+		assertThat(complete.outcome()).isEqualTo("complete");
+		assertThat(complete.status()).isEqualTo(200);
+		assertThat(complete.path()).isEqualTo("/v1/chat/completions");
+		assertThat(complete.inputTokens()).isEqualTo(7);
+		assertThat(complete.outputTokens()).isEqualTo(2);
+		assertThat(complete.durationMs()).isGreaterThanOrEqualTo(0);
+		assertThat(sink.records.get(1).outcome()).isEqualTo("status_429");
+		assertThat(sink.records.get(1).status()).isEqualTo(429);
+		assertThat(sink.records.get(2).outcome()).isEqualTo("other_type");
+	}
+
+	@Test
+	void anAbandonedExchangeIsRecordedOnceWithTheClientsRequestId() {
+		RecordingSink sink = new RecordingSink();
+		UpstreamFilter filter = filter(new SimpleMeterRegistry(), sink, usage().build());
+		UpstreamFilter.Exchange exchange = filter.onRequest(request("/v1/messages"),
+				headers(Map.of("x-request-id", List.of("rid-1"))));
+		assertThat(exchange).isNotNull();
+
+		exchange.abandon();
+		exchange.abandon();
+
+		assertThat(sink.records).hasSize(1);
+		assertThat(sink.records.get(0).requestId()).isEqualTo("rid-1");
+		assertThat(sink.records.get(0).outcome()).isEqualTo("abandoned");
+		assertThat(sink.records.get(0).status()).isZero();
 	}
 
 	@Test

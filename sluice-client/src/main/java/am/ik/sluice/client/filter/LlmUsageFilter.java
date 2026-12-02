@@ -7,11 +7,14 @@ import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 
 import org.jspecify.annotations.Nullable;
 
 import am.ik.sluice.client.config.FilterConfig;
+import am.ik.sluice.client.usage.LlmUsageRecord;
+import am.ik.sluice.client.usage.LlmUsageSink;
 import am.ik.sluice.tunnel.TunnelBudget;
 import io.micrometer.core.instrument.Counter;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -65,12 +68,22 @@ public final class LlmUsageFilter implements UpstreamFilter {
 
 	private final TunnelBudget budget;
 
+	private final LlmUsageSink sink;
+
+	private final String clientId;
+
+	/** Whether a sink takes records: none costs no record at all. */
+	private final boolean recording;
+
 	private final Set<String> models = ConcurrentHashMap.newKeySet();
 
-	LlmUsageFilter(UpstreamFilterFactory.Context context) {
+	LlmUsageFilter(UpstreamFilterFactory.Context context, LlmUsageSink sink, String clientId) {
 		this.route = context.route();
 		this.meters = context.meters();
 		this.budget = context.budget();
+		this.sink = sink;
+		this.clientId = clientId;
+		this.recording = !(sink instanceof LlmUsageSink.None);
 		FilterConfig settings = context.settings();
 		for (String arg : settings.args().keySet()) {
 			if (!arg.equals("include-usage")) {
@@ -82,8 +95,13 @@ public final class LlmUsageFilter implements UpstreamFilter {
 		this.maxBody = (limit == null ? DEFAULT_MAX_BODY : limit).toBytes();
 	}
 
-	/** The factory of this filter. */
+	/** The factory of this filter, recording nowhere. */
 	public static UpstreamFilterFactory factory() {
+		return factory(LlmUsageSink.none(), "");
+	}
+
+	/** The factory of this filter, recording what it reads into {@code sink}. */
+	public static UpstreamFilterFactory factory(LlmUsageSink sink, String clientId) {
 		return new UpstreamFilterFactory() {
 
 			@Override
@@ -93,7 +111,7 @@ public final class LlmUsageFilter implements UpstreamFilter {
 
 			@Override
 			public UpstreamFilter create(Context context) {
-				return new LlmUsageFilter(context);
+				return new LlmUsageFilter(context, sink, clientId);
 			}
 
 		};
@@ -107,7 +125,7 @@ public final class LlmUsageFilter implements UpstreamFilter {
 		}
 		// a compressed body cannot be read
 		headers.remove("accept-encoding");
-		return new UsageExchange(api);
+		return new UsageExchange(api, request, headers);
 	}
 
 	private void requests(LlmApi api, String model, String stream, String outcome) {
@@ -155,8 +173,42 @@ public final class LlmUsageFilter implements UpstreamFilter {
 
 		private final LlmApi api;
 
-		UsageExchange(LlmApi api) {
+		private final long startedAt = System.currentTimeMillis();
+
+		private final String path;
+
+		private final String requestId;
+
+		/** A record was made: the exchange is counted once. */
+		private boolean settled;
+
+		private int status;
+
+		private boolean stream;
+
+		UsageExchange(LlmApi api, Request request, Headers headers) {
 			this.api = api;
+			this.path = request.path();
+			this.requestId = LlmUsageFilter.this.recording ? requestId(headers) : "";
+		}
+
+		/** One record of this exchange, unless one was made already. */
+		private void record(String outcome, int status, @Nullable String model, boolean stream, @Nullable Long input,
+				@Nullable Long output, @Nullable Long cacheRead, @Nullable Long cacheCreation) {
+			if (this.settled || !LlmUsageFilter.this.recording) {
+				this.settled = true;
+				return;
+			}
+			this.settled = true;
+			long ended = System.currentTimeMillis();
+			LlmUsageFilter.this.sink.record(new LlmUsageRecord(LlmUsageFilter.this.clientId, this.requestId,
+					this.startedAt, ended, ended - this.startedAt, LlmUsageFilter.this.route, this.api.tag,
+					model == null ? "" : model, stream, outcome, status, this.path, value(input), value(output),
+					value(cacheRead), value(cacheCreation), ""));
+		}
+
+		private static long value(@Nullable Long value) {
+			return value == null ? 0 : value;
 		}
 
 		@Override
@@ -166,23 +218,45 @@ public final class LlmUsageFilter implements UpstreamFilter {
 
 		@Override
 		public @Nullable BodyHandler onResponse(int status, Headers headers, boolean bodiless) {
+			this.status = status;
 			if (status < 200 || status >= 300) {
 				requests(this.api, UNKNOWN, UNKNOWN, "status_" + status / 100);
+				record("status_" + status, status, null, false, null, null, null, null);
 				return null;
 			}
 			List<String> encodings = headers.values("content-encoding");
 			if (!encodings.isEmpty() && !encodings.get(0).equalsIgnoreCase("identity")) {
 				requests(this.api, UNKNOWN, UNKNOWN, "encoded");
+				record("encoded", status, null, false, null, null, null, null);
 				return null;
 			}
 			List<String> types = headers.values("content-type");
 			String type = types.isEmpty() ? "" : types.get(0).toLowerCase(Locale.ROOT);
 			boolean stream = type.startsWith("text/event-stream");
+			this.stream = stream;
 			if (bodiless || !stream && !type.startsWith("application/json")) {
 				requests(this.api, UNKNOWN, UNKNOWN, "other_type");
+				record("other_type", status, null, stream, null, null, null, null);
 				return null;
 			}
-			return new Reading(this.api, stream);
+			return new Reading(this, stream);
+		}
+
+		@Override
+		public void abandon() {
+			// no response, or its body cut off: the record says so once
+			record("abandoned", this.status, null, this.stream, null, null, null, null);
+		}
+
+		/** The id a client gave the request, else one of this exchange's own. */
+		private static String requestId(Headers headers) {
+			for (String name : List.of("x-request-id", "x-correlation-id")) {
+				List<String> values = headers.values(name);
+				if (!values.isEmpty() && !values.get(0).isBlank()) {
+					return values.get(0);
+				}
+			}
+			return UUID.randomUUID().toString();
 		}
 
 	}
@@ -280,6 +354,8 @@ public final class LlmUsageFilter implements UpstreamFilter {
 	/** Reads one response as it passes. */
 	private final class Reading implements BodyObserver, JsonFields.Sink {
 
+		private final UsageExchange exchange;
+
 		private final LlmApi api;
 
 		private final boolean stream;
@@ -320,8 +396,9 @@ public final class LlmUsageFilter implements UpstreamFilter {
 		/** Nothing but a CR read of this line. */
 		private boolean blank = true;
 
-		Reading(LlmApi api, boolean stream) {
-			this.api = api;
+		Reading(UsageExchange exchange, boolean stream) {
+			this.exchange = exchange;
+			this.api = exchange.api;
 			this.stream = stream;
 		}
 
@@ -517,6 +594,8 @@ public final class LlmUsageFilter implements UpstreamFilter {
 			tokens(this.api, tag, "output", this.output);
 			tokens(this.api, tag, "cache_read", this.cacheRead);
 			tokens(this.api, tag, "cache_creation", this.cacheCreation);
+			this.exchange.record(outcome, this.exchange.status, this.model, this.stream, this.input, this.output,
+					this.cacheRead, this.cacheCreation);
 		}
 
 	}

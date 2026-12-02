@@ -54,6 +54,52 @@
 			<plugin>
 				<groupId>io.github.ascopes</groupId>
 				<artifactId>protobuf-maven-plugin</artifactId>
+				<executions>
+					<execution>
+						<id>default-generate</id>
+						<goals>
+							<goal>generate</goal>
+						</goals>
+					</execution>
+					<execution>
+						<!-- The descriptor a GemFire cluster deploys to read the usage
+							 values' fields by name in OQL: its own messages only, no
+							 imports. -->
+						<id>usage-descriptor</id>
+						<goals>
+							<goal>generate</goal>
+						</goals>
+						<configuration>
+							<javaEnabled>false</javaEnabled>
+							<cleanOutputDirectories>false</cleanOutputDirectories>
+							<includes>
+								<include>sluice/usage/v1/llm_usage.proto</include>
+							</includes>
+							<outputDescriptorFile>${project.build.outputDirectory}/META-INF/gemfire/protobuf/sluice-llm-usage.desc</outputDescriptorFile>
+						</configuration>
+					</execution>
+				</executions>
+			</plugin>
+			<plugin>
+				<groupId>org.apache.maven.plugins</groupId>
+				<artifactId>maven-jar-plugin</artifactId>
+				<executions>
+					<execution>
+						<!-- The descriptor a GemFire cluster deploys, under the path GemFire
+							 reads it from. -->
+						<id>gemfire-types</id>
+						<phase>package</phase>
+						<goals>
+							<goal>jar</goal>
+						</goals>
+						<configuration>
+							<classifier>gemfire-types</classifier>
+							<includes>
+								<include>META-INF/gemfire/protobuf/**</include>
+							</includes>
+						</configuration>
+					</execution>
+				</executions>
 			</plugin>
 			<plugin>
 				<groupId>io.spring.javaformat</groupId>

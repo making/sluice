@@ -383,7 +383,7 @@ sluice.client.upstream[1].filters[0].fail-closed=true
 - A filtered route is `force-http1`, with no need to set it: browsers are served over HTTP/1.1, and an h2-only client (h2c with prior knowledge, gRPC) gets `421`. It cannot be `tls-passthrough`, have a `listen-port` or a `tcp://` target; bytes the server relays verbatim to it are refused.
 - `h2c` is removed from `Upgrade` on every request of a filtered route, on paths outside a filter's `paths` too: h2 past the `101` would pass the filters on that connection. The upstream answers an ordinary request, or switches to another upgrade offered beside it. What follows a `101` (a WebSocket) or a `CONNECT`'s 2xx is not filtered.
 - Filters run in order on a request, in reverse on its response. Routes sharing a target keep their own filters.
-- `llm-usage` counts the tokens of the OpenAI compatible APIs and the Anthropic API from their JSON and SSE responses, by exact path (the `/v1` prefix aside: `/chat/completions` counts as `/v1/chat/completions`), without holding them; `args.include-usage=true` adds `stream_options.include_usage` to OpenAI streaming requests, without which they report nothing. See [.kb/metrics.md](.kb/metrics.md).
+- `llm-usage` counts the tokens of the OpenAI compatible APIs and the Anthropic API from their JSON and SSE responses, by exact path (the `/v1` prefix aside: `/chat/completions` counts as `/v1/chat/completions`), without holding them; `args.include-usage=true` adds `stream_options.include_usage` to OpenAI streaming requests, without which they report nothing. It can also persist a detail record per request and a daily aggregate into a GemFire for gRPC cluster (`sluice.client.llm-usage.sink=gemfire`), through a bounded queue that never delays the tunnel. See [.kb/metrics.md](.kb/metrics.md) and [.kb/llm-usage.md](.kb/llm-usage.md).
 - `llm-guard` limits the requests of the same APIs: the models in `args.models` (exact, or a prefix ending in `*`), `max_tokens` / `max_completion_tokens` / `max_output_tokens` at most `args.max-output-tokens` (absent is past it). A request past them, streaming or not, is answered `400` in the API's error format and never reaches the upstream; `args.over-max-output-tokens=lower` lowers the value to the ceiling instead. A body it cannot read (encoded, not one JSON object, past `max-body`) is refused, and so is it failing. Other paths pass, `/v1/messages/batches` among them, unless `args.other-paths` lists those that may: the rest get `403`.
 - `headers` sets, adds and removes request and response headers, by args `<request|response>.<set|add|remove>.<header>`: `args[request.set.x-api-key]=${ANTHROPIC_API_KEY}` gives the upstream a credential the tunnel's users never hold, `args[response.remove.server]=true` hides what the upstream sends. An edit of the framing, of `Host` or with a control character stops the start.
 - `cors` answers the CORS preflights of the origins in `args.allowed-origins` (exact, or `*`) and gives their responses the CORS headers, the upstream's replaced; another origin's pass as they are. Settings: `allowed-methods` (`GET,HEAD,POST`), `allowed-headers`, `exposed-headers`, `allow-credentials`, `max-age`. Behind route auth, preflights need `allow-preflight=true` on the server to reach it.
@@ -893,6 +893,27 @@ its discovery document advertises an `end_session_endpoint`; register
 | `sluice.route.auth.[<route key>].*` | (none) | credentials the requests of a route must carry; see "Route authentication" |
 | `sluice.route.session-secret` | (unset = a random one per start) | the secret the browser sign-in's cookies (session, sign-in state) are encrypted with, a key derived from it per route, at least 32 characters (e.g. `openssl rand -base64 32`). The same on every node: required in cluster mode when a route signs browsers in. Unset on a single node, every restart signs every browser out (WARN at start); changing it does too. Unused without `oidc.client-id` |
 
+### LLM usage storage
+
+`llm-usage` records only with `sluice.client.llm-usage.sink=gemfire`; see
+[.kb/llm-usage.md](.kb/llm-usage.md).
+
+| Property | Default | Description |
+|---|---|---|
+| `sluice.client.llm-usage.sink` | `none` | `none` (the counters only) or `gemfire` |
+| `sluice.client.llm-usage.queue-size` | `4096` | records held waiting; a full queue drops and counts |
+| `sluice.client.llm-usage.max-age` | `60s` | the oldest a failed batch is retried |
+| `sluice.client.llm-usage.max-attempts` | `10` | the most times a failed batch is retried |
+| `sluice.client.llm-usage.grace` | `5s` | how long stopping waits for the queue |
+| `sluice.client.llm-usage.detail-region` | `sluice_llm_usage` | per-request records |
+| `sluice.client.llm-usage.daily-region` | `sluice_llm_usage_daily` | daily aggregates |
+| `sluice.client.llm-usage.detail` | `true` | keep the per-request records (the aggregates are always kept) |
+| `sluice.client.llm-usage.gemfire.locators` | - | `host:port` locators, tried in order; the servers found by xDS |
+| `sluice.client.llm-usage.gemfire.servers` | - | `host:port` servers, when no locator is given |
+| `sluice.client.llm-usage.gemfire.ca-pem` / `cert-pem` / `key-pem` / `server-name` | - | TLS: the CA, the client certificate and key (mTLS); `server-name` only when the certificates do not name the addresses (each address is verified as itself otherwise) |
+| `sluice.client.llm-usage.gemfire.token` | - | sent as `authorization: Bearer <token>` |
+| `sluice.client.llm-usage.gemfire.timeout` | `5s` | the bound on each call, and on a discovery's first answer |
+
 ### Limits
 
 | Property | Default | Description |
@@ -1009,6 +1030,27 @@ Under `sluice.client.upstream[n].filters[m]` they are a route's use of a filter,
 | `call-timeout` | `1s` | how long one call into a plugin may run |
 | `max-body` | `16MB` | the bytes of a body a plugin, `include-usage` or `llm-guard` may hold, within the tunnel budget |
 | `max-meters` | `1024` | the counters a plugin may define |
+
+### LLM usage storage
+
+`llm-usage` records only with `sluice.client.llm-usage.sink=gemfire`; see
+[.kb/llm-usage.md](.kb/llm-usage.md).
+
+| Property | Default | Description |
+|---|---|---|
+| `sluice.client.llm-usage.sink` | `none` | `none` (the counters only) or `gemfire` |
+| `sluice.client.llm-usage.queue-size` | `4096` | records held waiting; a full queue drops and counts |
+| `sluice.client.llm-usage.max-age` | `60s` | the oldest a failed batch is retried |
+| `sluice.client.llm-usage.max-attempts` | `10` | the most times a failed batch is retried |
+| `sluice.client.llm-usage.grace` | `5s` | how long stopping waits for the queue |
+| `sluice.client.llm-usage.detail-region` | `sluice_llm_usage` | per-request records |
+| `sluice.client.llm-usage.daily-region` | `sluice_llm_usage_daily` | daily aggregates |
+| `sluice.client.llm-usage.detail` | `true` | keep the per-request records (the aggregates are always kept) |
+| `sluice.client.llm-usage.gemfire.locators` | - | `host:port` locators, tried in order; the servers found by xDS |
+| `sluice.client.llm-usage.gemfire.servers` | - | `host:port` servers, when no locator is given |
+| `sluice.client.llm-usage.gemfire.ca-pem` / `cert-pem` / `key-pem` / `server-name` | - | TLS: the CA, the client certificate and key (mTLS); `server-name` only when the certificates do not name the addresses (each address is verified as itself otherwise) |
+| `sluice.client.llm-usage.gemfire.token` | - | sent as `authorization: Bearer <token>` |
+| `sluice.client.llm-usage.gemfire.timeout` | `5s` | the bound on each call, and on a discovery's first answer |
 
 ### Limits
 

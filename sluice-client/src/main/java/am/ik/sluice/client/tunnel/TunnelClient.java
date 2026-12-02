@@ -26,6 +26,7 @@ import org.slf4j.LoggerFactory;
 import am.ik.sluice.client.config.SluiceClientProperties;
 import am.ik.sluice.client.filter.Filters;
 import am.ik.sluice.client.filter.UpstreamFilterFactory;
+import am.ik.sluice.client.usage.LlmUsageSink;
 import am.ik.sluice.tunnel.ConnectionLimit;
 import am.ik.sluice.tunnel.TunnelBudget;
 import am.ik.sluice.tunnel.VirtualConnection;
@@ -118,14 +119,15 @@ public class TunnelClient implements SmartLifecycle, NodeConnection.Listener {
 	@Autowired
 	TunnelClient(SluiceClientProperties properties, @Qualifier("applicationTaskExecutor") TaskExecutor taskExecutor,
 			MeterRegistry meterRegistry, @Nullable SslBundles sslBundles, PeerBuild clientBuild,
-			ObjectProvider<UpstreamFilterFactory> filterFactories, ResourceLoader resourceLoader) {
+			ObjectProvider<UpstreamFilterFactory> filterFactories, ResourceLoader resourceLoader,
+			LlmUsageSink llmUsageSink) {
 		this(properties, taskExecutor, meterRegistry, sslBundles, clientBuild, SplittableRandom::new,
-				filterFactories.orderedStream().toList(), resourceLoader);
+				filterFactories.orderedStream().toList(), resourceLoader, llmUsageSink);
 	}
 
 	private TunnelClient(SluiceClientProperties properties, TaskExecutor taskExecutor, MeterRegistry meterRegistry,
 			@Nullable SslBundles sslBundles, PeerBuild clientBuild, Supplier<RandomGenerator> randomFactory,
-			List<UpstreamFilterFactory> filterFactories, ResourceLoader resourceLoader) {
+			List<UpstreamFilterFactory> filterFactories, ResourceLoader resourceLoader, LlmUsageSink llmUsageSink) {
 		this.properties = properties;
 		this.taskExecutor = taskExecutor;
 		this.meterRegistry = meterRegistry;
@@ -163,6 +165,8 @@ public class TunnelClient implements SmartLifecycle, NodeConnection.Listener {
 			.meters(meterRegistry)
 			.budget(this.budget)
 			.resourceLoader(resourceLoader)
+			.llmUsageSink(llmUsageSink)
+			.clientId(this.clientId)
 			.build();
 		this.routeFilters = RouteFilters.of(properties.upstreams(), filters, meterRegistry);
 		long connectionBytes = ConnectionLimit.CONNECTION_BYTES + this.routeFilters.connectionBytes();
@@ -214,6 +218,8 @@ public class TunnelClient implements SmartLifecycle, NodeConnection.Listener {
 
 		private List<UpstreamFilterFactory> filterFactories = List.of();
 
+		private LlmUsageSink llmUsageSink = LlmUsageSink.none();
+
 		private PeerBuild clientBuild = PeerBuild.newBuilder()
 			.setImplementation(ClientBuildConfiguration.IMPLEMENTATION)
 			.build();
@@ -261,11 +267,18 @@ public class TunnelClient implements SmartLifecycle, NodeConnection.Listener {
 			return this;
 		}
 
+		/** Where the {@code llm-usage} filter records; by default nothing. */
+		public Builder llmUsageSink(LlmUsageSink llmUsageSink) {
+			this.llmUsageSink = llmUsageSink;
+			return this;
+		}
+
 		public TunnelClient build() {
 			return new TunnelClient(Objects.requireNonNull(this.properties, "properties is required"),
 					Objects.requireNonNull(this.taskExecutor, "taskExecutor is required"),
 					Objects.requireNonNull(this.meterRegistry, "meterRegistry is required"), this.sslBundles,
-					this.clientBuild, this.randomFactory, this.filterFactories, new DefaultResourceLoader());
+					this.clientBuild, this.randomFactory, this.filterFactories, new DefaultResourceLoader(),
+					this.llmUsageSink);
 		}
 
 	}
