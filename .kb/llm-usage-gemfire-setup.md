@@ -106,7 +106,9 @@ gfsh> list indexes --with-stats
 ```
 
 Indexes on `Any` fields work; `Valid Index` should be `true` and the usage statistics show
-them used. Composite and nested expressions are untested.
+them used. Composite and nested expressions are untested. Rerunning `create index` for one
+that exists reports `IGNORED ... already exists` on that member (not a failure); check the
+result with `list indexes`.
 
 ## 6. Client configuration
 
@@ -128,6 +130,13 @@ doubling to 30s while none answers. The servers may be given directly instead
 startup: records queue (bounded) and drop with a counter while it is down.
 
 ## 7. Checks
+
+Confirm the regions took their attributes (TTL action `DESTROY`, statistics, redundancy):
+
+```text
+gfsh> describe region --name=/sluice_llm_usage
+gfsh> describe region --name=/sluice_llm_usage_daily
+```
 
 With the descriptor deployed and a few requests recorded:
 
