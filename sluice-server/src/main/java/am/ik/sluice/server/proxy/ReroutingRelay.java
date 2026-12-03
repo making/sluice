@@ -753,6 +753,11 @@ final class ReroutingRelay {
 			leg.requestSent(host, request, Http1Heads.isUpgrade(head), pick);
 			sent = true;
 			this.lastRequest = System.nanoTime();
+			// before the head is queued: the upstream may answer, and the client read it,
+			// before this thread runs again
+			if (request != null) {
+				this.access.request(route, request);
+			}
 			Forwarding.Headers forwarded = this.forwarding.headers(ConnectionHeadParser.http1Headers(head),
 					ConnectionHeadParser.http1HostOf(head));
 			Set<String> removed = new HashSet<>(pass.strip());
@@ -763,9 +768,6 @@ final class ReroutingRelay {
 			byte[] relayed = route.rewriteHost() ? ConnectionHeadRewriter.rewriteHttp1(stripped, route.address())
 					: stripped;
 			leg.toUpstream(relayed, 0, relayed.length);
-			if (request != null) {
-				this.access.request(route, request);
-			}
 		}
 		finally {
 			if (!sent) {

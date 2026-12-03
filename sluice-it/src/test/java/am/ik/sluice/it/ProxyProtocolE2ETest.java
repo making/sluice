@@ -232,11 +232,13 @@ class ProxyProtocolE2ETest {
 		assertThat(response.lines().findFirst()).hasValue("HTTP/1.1 200 OK");
 		assertThat(bodyOf(response)).isEqualTo("hello-from-upstream");
 		// both lines are written before the request is relayed
-		assertThat(accessLines())
-			.anySatisfy(line -> assertThat(line)
-				.matches("type=conn id=\\d+ event=accept listener=data remote=203\\.0\\.113\\.7:32100"))
-			.anySatisfy(line -> assertThat(line).matches(
-					"type=req id=\\d+ route=proxied\\.local method=GET path=/ http=1\\.1 remote=203\\.0\\.113\\.7:32100 userAgent=-"));
+		Awaitility.await()
+			.atMost(Duration.ofSeconds(5))
+			.untilAsserted(() -> assertThat(accessLines())
+				.anySatisfy(line -> assertThat(line)
+					.matches("type=conn id=\\d+ event=accept listener=data remote=203\\.0\\.113\\.7:32100"))
+				.anySatisfy(line -> assertThat(line).matches(
+						"type=req id=\\d+ route=proxied\\.local method=GET path=/ http=1\\.1 remote=203\\.0\\.113\\.7:32100 userAgent=-")));
 	}
 
 	@Test
@@ -246,8 +248,10 @@ class ProxyProtocolE2ETest {
 		String response = raw(header, "GET / HTTP/1.1\r\nHost: proxied.local\r\nConnection: close\r\n\r\n");
 		assertThat(response.lines().findFirst()).hasValue("HTTP/1.1 200 OK");
 		assertThat(bodyOf(response)).isEqualTo("hello-from-upstream");
-		assertThat(accessLines()).anySatisfy(line -> assertThat(line).matches(
-				"type=req id=\\d+ route=proxied\\.local method=GET path=/ http=1\\.1 remote=203\\.0\\.113\\.7:32101 userAgent=-"));
+		Awaitility.await()
+			.atMost(Duration.ofSeconds(5))
+			.untilAsserted(() -> assertThat(accessLines()).anySatisfy(line -> assertThat(line).matches(
+					"type=req id=\\d+ route=proxied\\.local method=GET path=/ http=1\\.1 remote=203\\.0\\.113\\.7:32101 userAgent=-")));
 	}
 
 	@Test
