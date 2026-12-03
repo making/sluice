@@ -133,6 +133,7 @@ class AccessControlE2ETest {
 		registry.add("sluice.route.auth.[forward.local].forward-credentials", () -> "true");
 		registry.add("sluice.route.auth.[passthrough.local].bearer[0]", () -> "{noop}passthrough-token");
 		registry.add("sluice.route.auth.[*.suffix.local].bearer[0]", () -> "{noop}suffix-token");
+		registry.add("sluice.route.auth.[open.suffix.local].enabled", () -> "false");
 		MockOidcServer provider = new MockOidcServer("console-client");
 		oidcProvider = provider;
 		registry.add("sluice.route.auth.[oidc.local].oidc.issuer-uri", provider::issuer);
@@ -201,7 +202,7 @@ class AccessControlE2ETest {
 			.upstream(Upstream.builder().host("open.local").target(http).build())
 			.upstream(Upstream.builder().host("locked.local").target(http).allowedCidrs(List.of("10.0.0.0/8")).build());
 		for (String host : List.of("basic.local", "bearer.local", "token.local", "forward.local", "oidc.local",
-				"a.suffix.local", "b.suffix.local")) {
+				"a.suffix.local", "b.suffix.local", "open.suffix.local")) {
 			builder.upstream(Upstream.builder().host(host).target(http).build());
 		}
 		SluiceClientProperties properties = builder
@@ -400,6 +401,9 @@ class AccessControlE2ETest {
 			assertThat(passed.statusLine).as(host).isEqualTo("HTTP/1.1 200 OK");
 			assertThat(passed.body).as(host).isEqualTo(HeaderEchoUpstream.GREETING);
 		}
+		Response exempt = exchange("GET / HTTP/1.1\r\nHost: open.suffix.local\r\nConnection: close\r\n\r\n");
+		assertThat(exempt.statusLine).as("an exempted key").isEqualTo("HTTP/1.1 200 OK");
+		assertThat(exempt.body).isEqualTo(HeaderEchoUpstream.GREETING);
 	}
 
 	@ParameterizedTest

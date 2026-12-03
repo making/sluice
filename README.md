@@ -300,6 +300,7 @@ docker run --rm --pull always --name sluice-server -p 8000:8000 -p 8001:8001 -p 
 | `realm` | the route key | the realm of the challenges |
 | `forward-credentials` | `false` | relay the credential headers to the upstream; by default they are removed |
 | `allow-preflight` | `false` | let a CORS preflight (`OPTIONS` with `Access-Control-Request-Method`) pass without credentials: browsers send none on it |
+| `enabled` | `true` | whether the entry requires credentials; `false` exempts its key instead (also from a broader suffix) and names none |
 | `oidc.issuer-uri` | - | the OpenID Provider whose access tokens are accepted as `Authorization: Bearer <JWT>`; its keys are found through `<issuer-uri>/.well-known/openid-configuration`, and a token's `iss` must equal it |
 | `oidc.audiences[n]` | - (required without `oidc.client-id`) | a token's `aud` must hold one of them; none = no access token accepted (a route signing browsers in only) |
 | `oidc.jws-algorithms[n]` | `RS256` | signature algorithms accepted, of access tokens and ID tokens: `RS256/384/512`, `ES256/384/512`, `PS256/384/512` |
@@ -319,6 +320,10 @@ docker run --rm --pull always --name sluice-server -p 8000:8000 -p 8001:8001 -p 
   least; the apex is not covered), whatever route -- literal host or `host-pattern` -- serves it.
   The route's literal host and its exact route key come first; `*` alone stays the catch-all
   route's key.
+- `enabled=false` exempts its key instead: `sluice.route.auth.[console.llm.example.com].enabled=false`
+  leaves that host open even when `*.llm.example.com` protects the rest, and a more specific
+  exempt suffix (`*.internal.llm.example.com`) beats a broader one. An entry naming both
+  credentials and `enabled=false` fails the start.
 - `Authorization` and the API token header are removed before relay unless `forward-credentials=true`.
 - Secrets carry the id of their encoder (`{bcrypt}`, `{pbkdf2}`, `{noop}`, `{sha256}`). Use `sha256`
   for high-entropy tokens; bcrypt and pbkdf2 are slow by design.

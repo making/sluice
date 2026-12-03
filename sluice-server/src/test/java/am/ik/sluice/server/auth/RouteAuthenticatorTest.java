@@ -362,6 +362,51 @@ class RouteAuthenticatorTest {
 	}
 
 	@Test
+	void anExemptKeyTakesNoCredentialsEvenUnderASuffix() {
+		RouteAuthenticator authenticator = authenticator(Map.of("*.llm.example.com",
+				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "token"))).build(),
+				"console.llm.example.com", SluiceServerProperties.Route.Auth.builder().enabled(false).build()));
+
+		assertThat(authenticator.verify(route("console.llm.example.com"), headers("GET"), Origin.UNKNOWN,
+				"console.llm.example.com"))
+			.as("the exact exemption stops the search")
+			.isEqualTo(Verdict.OPEN);
+		assertThat(
+				authenticator.verify(route("a.llm.example.com"), headers("GET"), Origin.UNKNOWN, "a.llm.example.com"))
+			.isInstanceOf(Verdict.Unauthorized.class);
+		assertThat(authenticator.schemes("console.llm.example.com")).isEmpty();
+		assertThat(authenticator.schemes("a.llm.example.com")).containsExactly("bearer");
+		assertThat(authenticator.protects(route("console.llm.example.com"), "console.llm.example.com")).isFalse();
+		assertThat(authenticator.protects(route("a.llm.example.com"), "a.llm.example.com")).isTrue();
+	}
+
+	@Test
+	void anExemptSuffixBeatsABroaderSuffix() {
+		RouteAuthenticator authenticator = authenticator(Map.of("*.llm.example.com",
+				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "token"))).build(),
+				"*.internal.llm.example.com", SluiceServerProperties.Route.Auth.builder().enabled(false).build()));
+
+		assertThat(
+				authenticator.verify(route("a.llm.example.com"), headers("GET"), Origin.UNKNOWN, "a.llm.example.com"))
+			.isInstanceOf(Verdict.Unauthorized.class);
+		for (String host : List.of("x.internal.llm.example.com", "a.b.internal.llm.example.com")) {
+			assertThat(authenticator.verify(route(host), headers("GET"), Origin.UNKNOWN, host)).as(host)
+				.isEqualTo(Verdict.OPEN);
+			assertThat(authenticator.schemes(host)).as(host).isEmpty();
+			assertThat(authenticator.protects(route(host), host)).as(host).isFalse();
+		}
+	}
+
+	@Test
+	void anExemptEntryNamingCredentialsFailsTheStart() {
+		assertThatIllegalStateException()
+			.isThrownBy(() -> authenticator("console.llm.example.com",
+					SluiceServerProperties.Route.Auth.builder().enabled(false).bearer(List.of("{noop}token")).build()))
+			.withMessage("sluice.route.auth.[console.llm.example.com].enabled=false names credentials: "
+					+ "an entry either requires them or exempts its key, not both");
+	}
+
+	@Test
 	void aSuffixKeyLeavesTcpRoutesAndUnknownHostsAlone() {
 		RouteAuthenticator authenticator = authenticator("*.llm.example.com",
 				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "token"))).build());

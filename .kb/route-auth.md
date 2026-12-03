@@ -14,8 +14,11 @@ credential cache, the browser sign-in and the refusal logs.
   its route's literal host (exact), its route's key (exact), the most specific suffix of the host
   it was routed by (the dot included, port dropped, case-insensitive, one label before it at least;
   the apex is not covered). `*` alone is the catch-all route's key, not a suffix. A `*.` key that
-  is no host suffix (`*.`, `*.llm..example.com`, a port) fails the start. The gate and access-log
-  keys stay exact.
+  is no host suffix (`*.`, `*.llm..example.com`, a port) fails the start. An entry with
+  `enabled=false` exempts its key instead and stops the search: `console.llm.example.com` stays
+  open under `*.llm.example.com`, a more specific exempt suffix (`*.internal.llm.example.com`)
+  beats a broader one, and a key naming both credentials and `enabled=false` fails the start. The
+  gate and access-log keys stay exact.
 - A connection the data plane cannot read (TLS passthrough, non-HTTP) to a route with no literal
   host is refused when any suffix policy is configured and its host is unknown: its hosts may be
   protected. tcp routes take no suffix policy. The console's `Auth:` column shows a suffix policy

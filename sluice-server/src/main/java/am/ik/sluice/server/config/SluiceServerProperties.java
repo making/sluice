@@ -900,9 +900,10 @@ public record SluiceServerProperties(Set<String> token, @Nullable String tokenFi
 	 * gates in memory, on restart every route comes back to this; absent = open
 	 * @param auth the credentials the requests of a route must carry; absent = none. A
 	 * key beginning {@code *.} is a host suffix and protects every host under it whatever
-	 * route serves it. Only a request the data plane reads can be checked: a tcp route's
-	 * key fails the start, a TLS passthrough or non-HTTP connection to the route is
-	 * refused
+	 * route serves it; an entry with {@code enabled=false} exempts its key from
+	 * credentials, also from a broader suffix. Only a request the data plane reads can be
+	 * checked: a tcp route's key fails the start, a TLS passthrough or non-HTTP
+	 * connection to the route is refused
 	 * @param accessLog the access log lines of a route, in place of
 	 * {@code sluice.access-log}'s; absent = those
 	 * @param sessionSecret the secret the browser sign-in's cookies are sealed with (at
@@ -952,11 +953,14 @@ public record SluiceServerProperties(Set<String> token, @Nullable String tokenFi
 		 * @param oidc the provider whose access tokens are accepted as
 		 * {@code Authorization: Bearer <JWT>} (with {@code audiences}), and browsers sign
 		 * in through (with {@code client-id}); absent = none
+		 * @param enabled whether the entry requires credentials; {@code false} exempts
+		 * its key instead, also from a broader suffix, and names none
 		 */
 		public record Auth(@DefaultValue Map<String, String> basic, @DefaultValue List<String> bearer,
 				@DefaultValue List<String> apiToken, @DefaultValue("X-API-Token") String apiTokenHeader,
 				@DefaultValue("") String realm, @DefaultValue("false") boolean forwardCredentials,
-				@DefaultValue("false") boolean allowPreflight, @Nullable Oidc oidc) {
+				@DefaultValue("false") boolean allowPreflight, @Nullable Oidc oidc,
+				@DefaultValue("true") boolean enabled) {
 
 			/** The default of {@code apiTokenHeader}. */
 			public static final String DEFAULT_API_TOKEN_HEADER = "X-API-Token";
@@ -991,6 +995,8 @@ public record SluiceServerProperties(Set<String> token, @Nullable String tokenFi
 				private boolean allowPreflight;
 
 				@Nullable private Oidc oidc;
+
+				private boolean enabled = true;
 
 				private Builder() {
 				}
@@ -1035,9 +1041,14 @@ public record SluiceServerProperties(Set<String> token, @Nullable String tokenFi
 					return this;
 				}
 
+				public Builder enabled(boolean enabled) {
+					this.enabled = enabled;
+					return this;
+				}
+
 				public Auth build() {
 					return new Auth(this.basic, this.bearer, this.apiToken, this.apiTokenHeader, this.realm,
-							this.forwardCredentials, this.allowPreflight, this.oidc);
+							this.forwardCredentials, this.allowPreflight, this.oidc, this.enabled);
 				}
 
 			}
