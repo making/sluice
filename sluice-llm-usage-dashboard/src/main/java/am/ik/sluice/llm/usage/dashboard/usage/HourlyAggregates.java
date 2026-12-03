@@ -15,12 +15,19 @@ public final class HourlyAggregates {
 	private HourlyAggregates() {
 	}
 
-	/** One hour's totals. */
+	/**
+	 * One hour's totals. {@code durationMs} sums its request durations (the mean is that
+	 * over its requests) and {@code maxDurationMs} is its slowest request.
+	 */
 	public record Hour(long hour, long requests, long errors, long cut, long inputTokens, long outputTokens,
-			long cacheReadTokens, long cacheCreationTokens) {
+			long cacheReadTokens, long cacheCreationTokens, long durationMs, long maxDurationMs) {
 
 		public long tokens() {
 			return this.inputTokens + this.outputTokens + this.cacheReadTokens + this.cacheCreationTokens;
+		}
+
+		public long meanDurationMs() {
+			return this.requests == 0 ? 0 : this.durationMs / this.requests;
 		}
 
 	}
@@ -48,8 +55,12 @@ public final class HourlyAggregates {
 		Map<Long, Totals> sums = new LinkedHashMap<>();
 		Map<Long, Long> errors = new LinkedHashMap<>();
 		Map<Long, Long> cuts = new LinkedHashMap<>();
+		Map<Long, Long> durations = new LinkedHashMap<>();
+		Map<Long, Long> slowest = new LinkedHashMap<>();
 		for (HourlyRow row : rows) {
 			sums.merge(row.hour(), of(row), Totals::plus);
+			durations.merge(row.hour(), row.durationMs(), Long::sum);
+			slowest.merge(row.hour(), row.maxDurationMs(), Math::max);
 			if (isError(row.outcome())) {
 				errors.merge(row.hour(), row.requests(), Long::sum);
 			}
@@ -61,8 +72,8 @@ public final class HourlyAggregates {
 		for (long hour : window.hourBuckets()) {
 			Totals totals = sums.getOrDefault(hour, Totals.ZERO);
 			hours.add(new Hour(hour, totals.requests(), errors.getOrDefault(hour, 0L), cuts.getOrDefault(hour, 0L),
-					totals.inputTokens(), totals.outputTokens(), totals.cacheReadTokens(),
-					totals.cacheCreationTokens()));
+					totals.inputTokens(), totals.outputTokens(), totals.cacheReadTokens(), totals.cacheCreationTokens(),
+					durations.getOrDefault(hour, 0L), slowest.getOrDefault(hour, 0L)));
 		}
 		return hours;
 	}
@@ -81,11 +92,13 @@ public final class HourlyAggregates {
 		for (HourlyRow row : rows) {
 			outcomes.merge(row.outcome(),
 					new OutcomeRow(row.outcome(), row.requests(), row.inputTokens(), row.outputTokens(),
-							row.cacheReadTokens(), row.cacheCreationTokens()),
+							row.cacheReadTokens(), row.cacheCreationTokens(), row.durationMs(), row.maxDurationMs()),
 					(left, right) -> new OutcomeRow(left.outcome(), left.requests() + right.requests(),
 							left.inputTokens() + right.inputTokens(), left.outputTokens() + right.outputTokens(),
 							left.cacheReadTokens() + right.cacheReadTokens(),
-							left.cacheCreationTokens() + right.cacheCreationTokens()));
+							left.cacheCreationTokens() + right.cacheCreationTokens(),
+							left.durationMs() + right.durationMs(),
+							Math.max(left.maxDurationMs(), right.maxDurationMs())));
 		}
 		return List.copyOf(outcomes.values());
 	}

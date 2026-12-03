@@ -30,6 +30,12 @@
 		"allDeclaredFields": true
 	},
 	{
+		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$OutcomeView",
+		"allDeclaredConstructors": true,
+		"allDeclaredMethods": true,
+		"allDeclaredFields": true
+	},
+	{
 		"name": "am.ik.sluice.llm.usage.dashboard.web.DashboardView$Overview",
 		"allDeclaredConstructors": true,
 		"allDeclaredMethods": true,

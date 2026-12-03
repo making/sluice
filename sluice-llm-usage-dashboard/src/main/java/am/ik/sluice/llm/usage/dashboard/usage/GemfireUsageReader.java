@@ -81,11 +81,11 @@ public final class GemfireUsageReader implements UsageReader {
 						byClient ? client : null));
 		List<OutcomeRow> outcomes = new ArrayList<>(rows.rows().size());
 		for (List<QueryValue> row : rows.rows()) {
-			if (row.size() < 6) {
-				throw new GemfireException("the outcome answer has " + row.size() + " columns, expected 6");
+			if (row.size() < 8) {
+				throw new GemfireException("the outcome answer has " + row.size() + " columns, expected 8");
 			}
 			outcomes.add(new OutcomeRow(string(row.get(0)), number(row.get(1)), number(row.get(2)), number(row.get(3)),
-					number(row.get(4)), number(row.get(5))));
+					number(row.get(4)), number(row.get(5)), number(row.get(6)), number(row.get(7))));
 		}
 		return outcomes;
 	}
@@ -103,11 +103,12 @@ public final class GemfireUsageReader implements UsageReader {
 						byClient ? client : null));
 		List<HourlyRow> hourly = new ArrayList<>(rows.rows().size());
 		for (List<QueryValue> row : rows.rows()) {
-			if (row.size() < 8) {
-				throw new GemfireException("the hourly answer has " + row.size() + " columns, expected 8");
+			if (row.size() < 10) {
+				throw new GemfireException("the hourly answer has " + row.size() + " columns, expected 10");
 			}
 			hourly.add(new HourlyRow(number(row.get(0)), string(row.get(1)), string(row.get(2)), number(row.get(3)),
-					number(row.get(4)), number(row.get(5)), number(row.get(6)), number(row.get(7))));
+					number(row.get(4)), number(row.get(5)), number(row.get(6)), number(row.get(7)), number(row.get(8)),
+					number(row.get(9))));
 		}
 		return hourly;
 	}
@@ -118,15 +119,36 @@ public final class GemfireUsageReader implements UsageReader {
 				UsageQueries.hourlyParameters(window));
 		List<HourlyDimensionRow> hourly = new ArrayList<>(rows.rows().size());
 		for (List<QueryValue> row : rows.rows()) {
-			if (row.size() < 8) {
+			if (row.size() < 9) {
 				throw new GemfireException(
-						"the hourly-by-" + dimension.field() + " answer has " + row.size() + " columns, expected 8");
+						"the hourly-by-" + dimension.field() + " answer has " + row.size() + " columns, expected 9");
 			}
 			hourly.add(new HourlyDimensionRow(string(row.get(0)), string(row.get(1)), number(row.get(2)),
-					number(row.get(3)), number(row.get(4)), number(row.get(5)), number(row.get(6)),
-					number(row.get(7))));
+					number(row.get(3)), number(row.get(4)), number(row.get(5)), number(row.get(6)), number(row.get(7)),
+					number(row.get(8))));
 		}
 		return hourly;
+	}
+
+	@Override
+	public List<LatencyRow> latency(HourlyWindow window, @Nullable String route, @Nullable String model,
+			@Nullable String client) throws GemfireException {
+		boolean byRoute = present(route);
+		boolean byModel = present(model);
+		boolean byClient = present(client);
+		GemfireCluster.QueryRows rows = this.cluster.query(
+				UsageQueries.latency(this.detailRegion, byRoute ? route : null, byModel ? model : null,
+						byClient ? client : null),
+				UsageQueries.hourlyParameters(window, byRoute ? route : null, byModel ? model : null,
+						byClient ? client : null));
+		List<LatencyRow> latency = new ArrayList<>(rows.rows().size());
+		for (List<QueryValue> row : rows.rows()) {
+			if (row.size() < 4) {
+				throw new GemfireException("the latency answer has " + row.size() + " columns, expected 4");
+			}
+			latency.add(new LatencyRow(number(row.get(0)), number(row.get(1)), number(row.get(2)), number(row.get(3))));
+		}
+		return latency;
 	}
 
 	private static boolean present(@Nullable String value) {

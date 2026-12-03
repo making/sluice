@@ -9,13 +9,24 @@
 <p class="state">No requests in this window.</p>
 {{/empty}}
 {{^empty}}
-{{>dashboard/readings}}
+{{>dashboard/readings-hourly}}
 <section class="strip" aria-label="Requests per hour">
   {{{requestsChart}}}
 </section>
 <section class="strip" id="token-trend" aria-label="Tokens per hour">
   {{{tokenChart}}}
 </section>
+{{#latencyChart}}
+<section class="strip" id="latency-trend" aria-label="Latency per hour">
+  {{{latencyChart}}}
+</section>
+{{/latencyChart}}
+{{#latencyDistribution}}
+<section class="strip" id="latency-distribution" aria-label="Latency distribution">
+  {{{latencyDistribution}}}
+</section>
+{{/latencyDistribution}}
+{{#latencyError}}<p class="state">{{latencyError}}</p>{{/latencyError}}
 {{>dashboard/outcomes}}
 {{>dashboard/apis}}
 {{/empty}}

@@ -3,6 +3,33 @@
   {{#outcomeError}}<p class="state">{{outcomeError}}</p>{{/outcomeError}}
   {{^outcomeError}}
   {{{outcomeChart}}}
+  {{#outcomeChart}}
+  <details class="chart-table">
+    <summary>Outcomes with their durations</summary>
+    <table class="ledger">
+      <thead>
+        <tr>
+          <th scope="col">Outcome</th>
+          <th scope="col" class="num">Requests</th>
+          <th scope="col" class="num">Share</th>
+          <th scope="col" class="num">Mean duration</th>
+          <th scope="col" class="num">Slowest</th>
+        </tr>
+      </thead>
+      <tbody>
+      {{#outcomeRows}}
+      <tr>
+        <td>{{outcome}}</td>
+        <td class="num">{{requests}}</td>
+        <td class="num">{{share}}</td>
+        <td class="num">{{mean}}</td>
+        <td class="num">{{slowest}}</td>
+      </tr>
+      {{/outcomeRows}}
+      </tbody>
+    </table>
+  </details>
+  {{/outcomeChart}}
   {{^outcomeChart}}<p class="state">No outcomes in this range.</p>{{/outcomeChart}}
   {{/outcomeError}}
 </section>

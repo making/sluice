@@ -19,7 +19,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 /**
- * The dashboard's two queries against a GemFire service in process: the exact OQL, the
+ * The dashboard's queries against a GemFire service in process: the exact OQL, the
  * parameters, and the int32/int64 reading of a clustered sum.
  */
 class GemfireUsageReaderTest {
@@ -129,6 +129,7 @@ class GemfireUsageReaderTest {
 						.addFields(int32(20))
 						.addFields(int32(30))
 						.addFields(int32(40))
+						.addFields(int32(4500))
 						.build()));
 			Instant end = Instant.parse("2026-12-02T12:00:00Z");
 			HourlyWindow window = new HourlyWindow(6, end.minusSeconds(6 * 3600), end);
@@ -138,7 +139,8 @@ class GemfireUsageReaderTest {
 
 				assertThat(seen.get().getQuery()).isEqualTo(UsageQueries.hourlyBy(DETAIL, Dimension.ROUTE));
 				assertThat(seen.get().getQuery()).contains("GROUP BY r.route, r.outcome, r.started_at / 3600000");
-				assertThat(rows).containsExactly(new HourlyDimensionRow("r1", "complete", 498948, 5, 10, 20, 30, 40));
+				assertThat(rows)
+					.containsExactly(new HourlyDimensionRow("r1", "complete", 498948, 5, 10, 20, 30, 40, 4500));
 			}
 		}
 	}
@@ -158,6 +160,8 @@ class GemfireUsageReaderTest {
 						.addFields(int32(20))
 						.addFields(int32(30))
 						.addFields(int32(40))
+						.addFields(int32(4_500))
+						.addFields(int32(2_000))
 						.build(),
 							QueryRow.newBuilder()
 								.addFields(int64(498948))
@@ -168,6 +172,8 @@ class GemfireUsageReaderTest {
 								.addFields(int32(0))
 								.addFields(int32(0))
 								.addFields(int32(0))
+								.addFields(int64(599_919))
+								.addFields(int64(599_919))
 								.build()));
 			Instant end = Instant.parse("2026-12-02T12:00:00Z");
 			HourlyWindow window = new HourlyWindow(6, end.minusSeconds(6 * 3600), end);
@@ -178,8 +184,9 @@ class GemfireUsageReaderTest {
 				assertThat(seen.get().getQuery()).contains("GROUP BY r.started_at / 3600000, r.outcome, r.api");
 				assertThat(seen.get().getParametersList()).hasSize(3);
 				assertThat(seen.get().getParametersList().get(2).getString()).isEqualTo("r1");
-				assertThat(rows).containsExactly(new HourlyRow(498948, "complete", "anthropic", 5, 10, 20, 30, 40),
-						new HourlyRow(498948, "cut", "openai", 1, 0, 0, 0, 0));
+				assertThat(rows).containsExactly(
+						new HourlyRow(498948, "complete", "anthropic", 5, 10, 20, 30, 40, 4_500, 2_000),
+						new HourlyRow(498948, "cut", "openai", 1, 0, 0, 0, 0, 599_919, 599_919));
 			}
 		}
 	}
@@ -197,6 +204,8 @@ class GemfireUsageReaderTest {
 						.addFields(int32(5))
 						.addFields(int32(7))
 						.addFields(int32(9))
+						.addFields(int64(84_000))
+						.addFields(int32(12_000))
 						.build(),
 							QueryRow.newBuilder()
 								.addFields(string("cut"))
@@ -205,6 +214,8 @@ class GemfireUsageReaderTest {
 								.addFields(int32(0))
 								.addFields(int32(0))
 								.addFields(int32(0))
+								.addFields(int64(599_919))
+								.addFields(int64(599_919))
 								.build()));
 			try (GemfireCluster cluster = cluster(server)) {
 				List<OutcomeRow> rows = new GemfireUsageReader(cluster, DAILY, DETAIL).outcomes(RANGE, "r1", null,
@@ -214,8 +225,43 @@ class GemfireUsageReaderTest {
 				assertThat(seen.get().getQuery()).contains("AND r.route = $3").contains("GROUP BY r.outcome");
 				assertThat(seen.get().getParametersList()).hasSize(3);
 				assertThat(seen.get().getParametersList().get(2).getString()).isEqualTo("r1");
-				assertThat(rows).containsExactly(new OutcomeRow("complete", 14, 3_000_000_000L, 5, 7, 9),
-						new OutcomeRow("cut", 1, 0, 0, 0, 0));
+				assertThat(rows).containsExactly(
+						new OutcomeRow("complete", 14, 3_000_000_000L, 5, 7, 9, 84_000, 12_000),
+						new OutcomeRow("cut", 1, 0, 0, 0, 0, 599_919, 599_919));
+			}
+		}
+	}
+
+	@Test
+	void latencyBucketsTheWindowBySecondAndCarriesTheFilter() throws Exception {
+		try (MockGemfireServer server = new MockGemfireServer(DETAIL)) {
+			AtomicReference<QueryRequest> seen = new AtomicReference<>();
+			server.onQuery(seen::set);
+			server.queryAnswer(List.of(),
+					List.of(QueryRow.newBuilder()
+						.addFields(int32(2))
+						.addFields(int32(66))
+						.addFields(int64(158_400))
+						.addFields(int32(2_999))
+						.build(),
+							QueryRow.newBuilder()
+								.addFields(int64(599))
+								.addFields(int32(1))
+								.addFields(int64(599_919))
+								.addFields(int64(599_919))
+								.build()));
+			Instant end = Instant.parse("2026-12-02T12:00:00Z");
+			HourlyWindow window = new HourlyWindow(24, end.minusSeconds(24 * 3600), end);
+			try (GemfireCluster cluster = cluster(server)) {
+				List<LatencyRow> rows = new GemfireUsageReader(cluster, DAILY, DETAIL).latency(window, null, "m1",
+						null);
+
+				assertThat(seen.get().getQuery()).isEqualTo(UsageQueries.latency(DETAIL, null, "m1", null));
+				assertThat(seen.get().getQuery()).contains("GROUP BY r.duration_ms / 1000");
+				assertThat(seen.get().getParametersList()).hasSize(3);
+				assertThat(seen.get().getParametersList().get(2).getString()).isEqualTo("m1");
+				assertThat(rows).containsExactly(new LatencyRow(2, 66, 158_400, 2_999),
+						new LatencyRow(599, 1, 599_919, 599_919));
 			}
 		}
 	}

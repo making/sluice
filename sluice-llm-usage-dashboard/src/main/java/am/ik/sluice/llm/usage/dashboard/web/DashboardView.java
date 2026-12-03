@@ -24,6 +24,8 @@ import am.ik.sluice.llm.usage.dashboard.usage.HourlyDimensionRow;
 import am.ik.sluice.llm.usage.dashboard.usage.HourlyLists;
 import am.ik.sluice.llm.usage.dashboard.usage.HourlyRow;
 import am.ik.sluice.llm.usage.dashboard.usage.HourlyWindow;
+import am.ik.sluice.llm.usage.dashboard.usage.LatencyDistribution;
+import am.ik.sluice.llm.usage.dashboard.usage.LatencyRow;
 import am.ik.sluice.llm.usage.dashboard.usage.Numbers;
 import am.ik.sluice.llm.usage.dashboard.usage.OutcomeRow;
 import am.ik.sluice.llm.usage.dashboard.usage.RequestRow;
@@ -71,37 +73,48 @@ public class DashboardView {
 			String cacheRead, String cacheCreation, String tokens) {
 	}
 
+	/**
+	 * One table row. {@code latency} and {@code throughput} are filled for the hourly
+	 * lists only (the daily aggregates carry no duration): the mean duration and the
+	 * output tokens a second of wall time.
+	 */
 	public record BucketView(String name, String href, String requests, String errors, String errorRate, String input,
-			String output, String cacheRead, String cacheCreation, String tokens, String share, String lastDay) {
+			String output, String cacheRead, String cacheCreation, String tokens, String share, String lastDay,
+			String latency, String throughput) {
+	}
+
+	/** One outcome's row, beside the bars: its requests, mean duration and slowest. */
+	public record OutcomeView(String outcome, String requests, String share, String mean, String slowest) {
 	}
 
 	public record Overview(Range range, TotalsView totals, String chart, String tokenChart, String outcomeChart,
-			String apiChart, @Nullable String outcomeError, String routeBars, String modelBars, List<BucketView> routes,
-			List<BucketView> models, @Nullable String error, boolean empty) {
+			String apiChart, @Nullable String outcomeError, List<OutcomeView> outcomeRows, String routeBars,
+			String modelBars, List<BucketView> routes, List<BucketView> models, @Nullable String error, boolean empty) {
 	}
 
 	public record Routes(@Nullable Range range, List<BucketView> routes, @Nullable String error, boolean empty) {
 	}
 
 	public record Route(Range range, String route, TotalsView totals, String share, String chart, String tokenChart,
-			String outcomeChart, String apiChart, @Nullable String outcomeError, List<BucketView> models,
-			List<BucketView> clients, List<BucketView> apis, @Nullable String error, boolean empty) {
+			String outcomeChart, String apiChart, @Nullable String outcomeError, List<OutcomeView> outcomeRows,
+			List<BucketView> models, List<BucketView> clients, List<BucketView> apis, @Nullable String error,
+			boolean empty) {
 	}
 
 	public record Models(@Nullable Range range, List<BucketView> models, @Nullable String error, boolean empty) {
 	}
 
 	public record Model(Range range, String model, TotalsView totals, String share, String chart, String tokenChart,
-			String outcomeChart, String apiChart, @Nullable String outcomeError, List<BucketView> routes,
-			List<BucketView> apis, @Nullable String error, boolean empty) {
+			String outcomeChart, String apiChart, @Nullable String outcomeError, List<OutcomeView> outcomeRows,
+			List<BucketView> routes, List<BucketView> apis, @Nullable String error, boolean empty) {
 	}
 
 	public record Clients(@Nullable Range range, List<BucketView> clients, @Nullable String error, boolean empty) {
 	}
 
 	public record Client(Range range, String client, TotalsView totals, String share, String chart, String tokenChart,
-			String outcomeChart, String apiChart, @Nullable String outcomeError, List<BucketView> routes,
-			List<BucketView> models, @Nullable String error, boolean empty) {
+			String outcomeChart, String apiChart, @Nullable String outcomeError, List<OutcomeView> outcomeRows,
+			List<BucketView> routes, List<BucketView> models, @Nullable String error, boolean empty) {
 	}
 
 	public record Request(String time, String route, String api, String model, String outcome, String status,
@@ -115,11 +128,12 @@ public class DashboardView {
 	}
 
 	public record HourlyTotalsView(String requests, String errors, String errorRate, String input, String output,
-			String cacheRead, String cacheCreation, String tokens) {
+			String cacheRead, String cacheCreation, String tokens, String meanLatency, String p95Latency) {
 	}
 
 	public record Hourly(HourlyWindowView window, HourlyTotalsView totals, String requestsChart, String tokenChart,
-			String outcomeChart, String apiChart, @Nullable String outcomeError, @Nullable String error,
+			String latencyChart, String latencyDistribution, @Nullable String latencyError, String outcomeChart,
+			String apiChart, @Nullable String outcomeError, List<OutcomeView> outcomeRows, @Nullable String error,
 			boolean empty) {
 	}
 
@@ -137,15 +151,15 @@ public class DashboardView {
 			OutcomeResult outcome = outcomes(range, null, null, null);
 			return new Overview(rangeView, totals(totals), chart(rows, range),
 					tokenChart(rows, range, token, path + "?" + range.query()), outcome.chart(),
-					apiBars(UsageAggregates.byApi(rows)), outcome.error(),
+					apiBars(UsageAggregates.byApi(rows)), outcome.error(), outcome.rows(),
 					bars("Top routes by tokens", UsageAggregates.rankedByTokens(routes, TOP), totals.tokens()),
 					bars("Top models by tokens", UsageAggregates.rankedByTokens(models, TOP), totals.tokens()),
 					buckets(routes, "/routes", "route", range, totals, TOP),
 					buckets(models, "/models", "model", range, totals, TOP), null, totals.requests() == 0);
 		}
 		catch (GemfireException e) {
-			return new Overview(rangeView, totals(Totals.ZERO), "", "", "", "", null, "", "", List.of(), List.of(),
-					e.getMessage(), true);
+			return new Overview(rangeView, totals(Totals.ZERO), "", "", "", "", null, List.of(), "", "", List.of(),
+					List.of(), e.getMessage(), true);
 		}
 	}
 
@@ -178,7 +192,7 @@ public class DashboardView {
 			return new Route(rangeView, route, totals(totals), Numbers.share(totals.requests(), all.requests()),
 					chart(mine, range),
 					tokenChart(mine, range, token, path + "?route=" + encode(route) + "&" + range.query()),
-					outcome.chart(), apiBars(UsageAggregates.byApi(mine)), outcome.error(),
+					outcome.chart(), apiBars(UsageAggregates.byApi(mine)), outcome.error(), outcome.rows(),
 					buckets(UsageAggregates.by(mine, DailyRow::model), "/models", "model", range, totals,
 							Integer.MAX_VALUE),
 					buckets(UsageAggregates.by(mine, DailyRow::clientId), "/clients", "client", range, totals,
@@ -188,7 +202,7 @@ public class DashboardView {
 		}
 		catch (GemfireException e) {
 			return new Route(rangeView, route, totals(Totals.ZERO), "0%", "", "", "", "", null, List.of(), List.of(),
-					List.of(), e.getMessage(), true);
+					List.of(), List.of(), e.getMessage(), true);
 		}
 	}
 
@@ -216,7 +230,7 @@ public class DashboardView {
 			return new Model(rangeView, model, totals(totals), Numbers.share(totals.requests(), all.requests()),
 					chart(mine, range),
 					tokenChart(mine, range, token, path + "?model=" + encode(model) + "&" + range.query()),
-					outcome.chart(), apiBars(UsageAggregates.byApi(mine)), outcome.error(),
+					outcome.chart(), apiBars(UsageAggregates.byApi(mine)), outcome.error(), outcome.rows(),
 					buckets(UsageAggregates.by(mine, DailyRow::route), "/routes", "route", range, totals,
 							Integer.MAX_VALUE),
 					buckets(UsageAggregates.by(mine, DailyRow::api), "", "api", range, totals, Integer.MAX_VALUE), null,
@@ -224,7 +238,7 @@ public class DashboardView {
 		}
 		catch (GemfireException e) {
 			return new Model(rangeView, model, totals(Totals.ZERO), "0%", "", "", "", "", null, List.of(), List.of(),
-					e.getMessage(), true);
+					List.of(), e.getMessage(), true);
 		}
 	}
 
@@ -253,7 +267,7 @@ public class DashboardView {
 			return new Client(rangeView, client, totals(totals), Numbers.share(totals.requests(), all.requests()),
 					chart(mine, range),
 					tokenChart(mine, range, token, path + "?client=" + encode(client) + "&" + range.query()),
-					outcome.chart(), apiBars(UsageAggregates.byApi(mine)), outcome.error(),
+					outcome.chart(), apiBars(UsageAggregates.byApi(mine)), outcome.error(), outcome.rows(),
 					buckets(UsageAggregates.by(mine, DailyRow::route), "/routes", "route", range, totals,
 							Integer.MAX_VALUE),
 					buckets(UsageAggregates.by(mine, DailyRow::model), "/models", "model", range, totals,
@@ -262,7 +276,7 @@ public class DashboardView {
 		}
 		catch (GemfireException e) {
 			return new Client(rangeView, client, totals(Totals.ZERO), "0%", "", "", "", "", null, List.of(), List.of(),
-					e.getMessage(), true);
+					List.of(), e.getMessage(), true);
 		}
 	}
 
@@ -305,24 +319,39 @@ public class DashboardView {
 			List<HourlyRow> rows = readHourly(window, routeFilter, modelFilter, clientFilter);
 			HourlyAggregates.Totals totals = HourlyAggregates.totals(rows);
 			List<HourlyAggregates.Hour> hours = HourlyAggregates.hours(rows, window);
-			String outcomes = this.properties.outcomes() ? outcomeBars(HourlyAggregates.outcomes(rows)) : "";
+			List<OutcomeRow> outcomes = this.properties.outcomes() ? HourlyAggregates.outcomes(rows) : List.of();
 			String outcomeError = this.properties.outcomes() ? null
 					: "The outcome breakdown is off (sluice.llm-usage.outcomes=false).";
+			LatencyDistribution.Distribution distribution = null;
+			String latencyError = null;
+			if (this.properties.outcomes()) {
+				try {
+					distribution = LatencyDistribution.of(readLatency(window, routeFilter, modelFilter, clientFilter));
+				}
+				catch (GemfireException e) {
+					latencyError = "The latency distribution is unavailable: " + e.getMessage();
+				}
+			}
 			String chartName = routeFilter != null ? routeFilter
 					: modelFilter != null ? modelFilter : clientFilter != null ? clientFilter : "Requests";
+			String latencyName = "Requests".equals(chartName) ? "Latency" : chartName + " latency";
 			String baseQuery = path + "?mode=hourly&hours=" + window.hoursValue()
 					+ (routeFilter != null ? "&route=" + encode(routeFilter) : "")
 					+ (modelFilter != null ? "&model=" + encode(modelFilter) : "")
 					+ (clientFilter != null ? "&client=" + encode(clientFilter) : "");
-			return new Hourly(windowView, hourlyTotals(totals), HourlyChart.requests(window, hours, chartName),
-					HourlyChart.tokens(window, hours, token, baseQuery), outcomes,
-					apiBars(HourlyAggregates.byApi(rows)), outcomeError, null, rows.isEmpty());
+			return new Hourly(windowView, hourlyTotals(totals, distribution),
+					HourlyChart.requests(window, hours, chartName), HourlyChart.tokens(window, hours, token, baseQuery),
+					LatencyChart.trace(window, hours, latencyName),
+					distribution == null ? "" : LatencyChart.distribution(window, distribution, latencyName),
+					latencyError, this.properties.outcomes() ? outcomeBars(outcomes) : "",
+					apiBars(HourlyAggregates.byApi(rows)), outcomeError, outcomeRows(outcomes), null, rows.isEmpty());
 		}
 		catch (GemfireException e) {
-			return new Hourly(
-					windowView, hourlyTotals(HourlyAggregates.Totals.ZERO), "", "", "", "", this.properties.outcomes()
-							? null : "The outcome breakdown is off (sluice.llm-usage.outcomes=false).",
-					e.getMessage(), true);
+			return new Hourly(windowView, hourlyTotals(HourlyAggregates.Totals.ZERO, null), "", "", "", "", null, "",
+					"",
+					this.properties.outcomes() ? null
+							: "The outcome breakdown is off (sluice.llm-usage.outcomes=false).",
+					List.of(), e.getMessage(), true);
 		}
 	}
 
@@ -369,7 +398,8 @@ public class DashboardView {
 					Numbers.count(bucket.inputTokens()), Numbers.count(bucket.outputTokens()),
 					Numbers.count(bucket.cacheReadTokens()), Numbers.count(bucket.cacheCreationTokens()),
 					Numbers.count(bucket.tokens()), Numbers.share(bucket.requests(), totals.requests()),
-					lastHour(bucket.lastHour())));
+					lastHour(bucket.lastHour()), Numbers.duration(bucket.meanDurationMs()),
+					Numbers.rate(bucket.outputTokensPerSecond()) + "/s"));
 		}
 		return buckets;
 	}
@@ -405,11 +435,27 @@ public class DashboardView {
 		return query.toString();
 	}
 
-	private static HourlyTotalsView hourlyTotals(HourlyAggregates.Totals totals) {
+	private static HourlyTotalsView hourlyTotals(HourlyAggregates.Totals totals,
+			LatencyDistribution.@Nullable Distribution distribution) {
 		return new HourlyTotalsView(Numbers.count(totals.requests()), Numbers.count(totals.errors()),
 				Numbers.percent(totals.errors(), totals.requests()), Numbers.count(totals.inputTokens()),
 				Numbers.count(totals.outputTokens()), Numbers.count(totals.cacheReadTokens()),
-				Numbers.count(totals.cacheCreationTokens()), Numbers.count(totals.tokens()));
+				Numbers.count(totals.cacheCreationTokens()), Numbers.count(totals.tokens()),
+				distribution == null ? "" : Numbers.duration(distribution.meanMs()),
+				distribution == null ? "" : Numbers.duration(distribution.p95Ms()));
+	}
+
+	private List<LatencyRow> readLatency(HourlyWindow window, @Nullable String route, @Nullable String model,
+			@Nullable String client) throws GemfireException {
+		try {
+			List<LatencyRow> rows = this.reader.latency(window, route, model, client);
+			this.status.up();
+			return rows;
+		}
+		catch (GemfireException e) {
+			this.status.down(e.getMessage());
+			throw e;
+		}
 	}
 
 	private List<HourlyRow> readHourly(HourlyWindow window, @Nullable String route, @Nullable String model,
@@ -457,7 +503,7 @@ public class DashboardView {
 				Numbers.count(bucket.totals().inputTokens()), Numbers.count(bucket.totals().outputTokens()),
 				Numbers.count(bucket.totals().cacheReadTokens()), Numbers.count(bucket.totals().cacheCreationTokens()),
 				Numbers.count(bucket.totals().tokens()), Numbers.share(bucket.totals().requests(), overall.requests()),
-				lastDay == null ? "" : lastDay);
+				lastDay == null ? "" : lastDay, "", "");
 	}
 
 	private static TotalsView totals(Totals totals) {
@@ -510,20 +556,31 @@ public class DashboardView {
 				true);
 	}
 
-	private record OutcomeResult(String chart, @Nullable String error) {
+	private record OutcomeResult(String chart, @Nullable String error, List<OutcomeView> rows) {
 	}
 
 	private OutcomeResult outcomes(UsageRange range, @Nullable String route, @Nullable String model,
 			@Nullable String client) {
 		if (!this.properties.outcomes()) {
-			return new OutcomeResult("", "The outcome breakdown is off (sluice.llm-usage.outcomes=false).");
+			return new OutcomeResult("", "The outcome breakdown is off (sluice.llm-usage.outcomes=false).", List.of());
 		}
 		try {
-			return new OutcomeResult(outcomeBars(this.reader.outcomes(range, route, model, client)), null);
+			List<OutcomeRow> rows = this.reader.outcomes(range, route, model, client);
+			return new OutcomeResult(outcomeBars(rows), null, outcomeRows(rows));
 		}
 		catch (GemfireException e) {
-			return new OutcomeResult("", "The outcome breakdown is unavailable: " + e.getMessage());
+			return new OutcomeResult("", "The outcome breakdown is unavailable: " + e.getMessage(), List.of());
 		}
+	}
+
+	private static List<OutcomeView> outcomeRows(List<OutcomeRow> rows) {
+		long total = rows.stream().mapToLong(OutcomeRow::requests).sum();
+		return rows.stream()
+			.sorted(Comparator.comparingLong(OutcomeRow::requests).reversed().thenComparing(OutcomeRow::outcome))
+			.map(row -> new OutcomeView(display(row.outcome()), Numbers.count(row.requests()),
+					Numbers.share(row.requests(), total), Numbers.duration(row.meanDurationMs()),
+					Numbers.duration(row.maxDurationMs())))
+			.toList();
 	}
 
 	private static String outcomeBars(List<OutcomeRow> rows) {

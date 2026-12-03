@@ -17,6 +17,7 @@ import am.ik.sluice.llm.usage.dashboard.usage.Dimension;
 import am.ik.sluice.llm.usage.dashboard.usage.HourlyDimensionRow;
 import am.ik.sluice.llm.usage.dashboard.usage.HourlyRow;
 import am.ik.sluice.llm.usage.dashboard.usage.HourlyWindow;
+import am.ik.sluice.llm.usage.dashboard.usage.LatencyRow;
 import am.ik.sluice.llm.usage.dashboard.usage.OutcomeRow;
 import am.ik.sluice.llm.usage.dashboard.usage.RequestRow;
 import am.ik.sluice.llm.usage.dashboard.usage.UsageRange;
@@ -41,8 +42,9 @@ class DashboardRenderingTest {
 			new DailyRow("2026-11-30", "r1", "anthropic", "m1", "c1", 10, 1, 100, 200, 300, 400),
 			new DailyRow("2026-12-02", "r2", "openai", "m1", "c1", 5, 0, 50, 60, 0, 0));
 
-	private static final List<OutcomeRow> OUTCOMES = List.of(new OutcomeRow("complete", 14, 150, 260, 300, 400),
-			new OutcomeRow("cut", 1, 0, 0, 0, 0));
+	private static final List<OutcomeRow> OUTCOMES = List.of(
+			new OutcomeRow("complete", 14, 150, 260, 300, 400, 84_000, 12_000),
+			new OutcomeRow("cut", 1, 0, 0, 0, 0, 599_919, 599_919));
 
 	private static final Mustache.Compiler COMPILER = Mustache.compiler().withLoader(new Mustache.TemplateLoader() {
 		@Override
@@ -122,6 +124,8 @@ class DashboardRenderingTest {
 		assertThat(html).contains("r1").contains("m1");
 		assertThat(html).contains("<svg").contains("chart-legend").contains("Top routes by tokens");
 		assertThat(html).contains("Outcomes").contains("cut").contains("chart-bars__bar--cut");
+		// the outcomes table carries the durations the detail region knows
+		assertThat(html).contains("Outcomes with their durations").contains("Mean duration").contains("6.0 s");
 		assertThat(html).contains("APIs by requests").contains("anthropic").contains("openai");
 		assertThat(html).contains("2026-11-30");
 		assertThat(html).contains("href=\"/routes?route&#x3D;r1&amp;range&#x3D;7d\"");
@@ -156,8 +160,9 @@ class DashboardRenderingTest {
 	void theHourlyViewShowsRequestsTokensAndIssues() {
 		Instant end = Instant.parse("2026-12-02T12:00:00Z");
 		HourlyWindow window = new HourlyWindow(6, end.minusSeconds(6 * 3600), end);
-		List<HourlyRow> rows = List.of(new HourlyRow(window.toHour(), "complete", "anthropic", 5, 10, 20, 30, 40),
-				new HourlyRow(window.toHour(), "cut", "openai", 1, 0, 0, 0, 0));
+		List<HourlyRow> rows = List.of(
+				new HourlyRow(window.toHour(), "complete", "anthropic", 5, 10, 20, 30, 40, 4_500, 2_000),
+				new HourlyRow(window.toHour(), "cut", "openai", 1, 0, 0, 0, 0, 599_919, 599_919));
 		DashboardView view = view(new StubReader(ROWS, List.of(), OUTCOMES, rows, List.of(), null), false);
 		DashboardView.Hourly hourly = view.hourly(window, null, null, null, "/", null);
 		Map<String, Object> model = model(view, hourly, "Overview", "overview", false);
@@ -171,6 +176,13 @@ class DashboardRenderingTest {
 		assertThat(html).contains("APIs by requests").contains("anthropic");
 		assertThat(html).contains("href=\"/?mode=hourly&amp;hours=6&amp;tokens=input\"");
 		assertThat(html).doesNotContain("name=\"from\"").doesNotContain("class=\"crumb\"");
+		// latency: the per-hour trace, the distribution with its percentiles, and the
+		// readings that come from the distribution
+		assertThat(html).contains("latency-trend").contains("latency-distribution");
+		assertThat(html).contains("Mean latency").contains("p95 latency").contains("2.0 s").contains("2.5 s");
+		assertThat(html).contains("p50 1.5 s").contains("log time");
+		// the outcome breakdown's own rows carry each outcome's mean and slowest
+		assertThat(html).contains("Outcomes with their durations").contains("900 ms").contains("9m 59s");
 	}
 
 	@Test
@@ -178,9 +190,9 @@ class DashboardRenderingTest {
 		Instant end = Instant.parse("2026-12-02T12:00:00Z");
 		HourlyWindow window = new HourlyWindow(6, end.minusSeconds(6 * 3600), end);
 		List<HourlyDimensionRow> rows = List.of(
-				new HourlyDimensionRow("r1", "complete", window.toHour(), 5, 10, 20, 30, 40),
-				new HourlyDimensionRow("r1", "cut", window.toHour(), 1, 0, 0, 0, 0),
-				new HourlyDimensionRow("r2", "complete", window.toHour(), 2, 1, 2, 3, 4));
+				new HourlyDimensionRow("r1", "complete", window.toHour(), 5, 10, 20, 30, 40, 5_000),
+				new HourlyDimensionRow("r1", "cut", window.toHour(), 1, 0, 0, 0, 0, 60_000),
+				new HourlyDimensionRow("r2", "complete", window.toHour(), 2, 1, 2, 3, 4, 1_000));
 		DashboardView view = view(new StubReader(ROWS, List.of(), OUTCOMES, List.of(), rows, null), false);
 		DashboardView.Routes list = view.hourlyRoutes(window);
 		Map<String, Object> model = model(view, list, "Routes", "routes", false);
@@ -189,16 +201,19 @@ class DashboardRenderingTest {
 		model.put("hourlyQuery", "mode=hourly&hours=6");
 		String html = render("dashboard/routes", model);
 
-		// the daily columns, not an overview's readings and outcomes
+		// the ledger's columns, not an overview's readings and outcomes; the window's
+		// last activity gives way to the two duration columns
 		assertThat(html).contains("Routes").contains("r1").contains("r2");
-		assertThat(html).contains("Error rate").contains("Share").contains("Last activity");
+		assertThat(html).contains("Error rate").contains("Share").doesNotContain("Last activity");
+		// the hourly lists read the detail region, so they carry the mean and the rate
+		assertThat(html).contains("Latency").contains("Output/s").contains("10.8 s").contains("0.3/s");
 		assertThat(html).contains("href=\"/routes?route&#x3D;r1&amp;mode&#x3D;hourly&amp;hours&#x3D;6\"");
 		assertThat(html).doesNotContain("Outcomes").doesNotContain("reading--hero");
 
 		// the route's own page: the hourly overview narrowed to it
 		DashboardView detail = view(new StubReader(ROWS, List.of(), OUTCOMES,
-				List.of(new HourlyRow(window.toHour(), "complete", "anthropic", 5, 10, 20, 30, 40)), rows, null),
-				false);
+				List.of(new HourlyRow(window.toHour(), "complete", "anthropic", 5, 10, 20, 30, 40, 4_500, 2_000)), rows,
+				null), false);
 		DashboardView.Hourly route = detail.hourly(window, "r1", null, null, "/routes", null);
 		Map<String, Object> routeModel = model(detail, route, "r1", "routes", false);
 		routeModel.put("hourlyMode", true);
@@ -309,6 +324,15 @@ class DashboardRenderingTest {
 		@Override
 		public List<HourlyDimensionRow> hourlyBy(HourlyWindow window, Dimension dimension) {
 			return this.hourlyByRows;
+		}
+
+		@Override
+		public List<LatencyRow> latency(HourlyWindow window, @Nullable String route, @Nullable String model,
+				@Nullable String client) throws GemfireException {
+			if (this.failure != null) {
+				throw this.failure;
+			}
+			return List.of(new LatencyRow(1, 3, 4_500, 2_400), new LatencyRow(2, 3, 7_500, 2_999));
 		}
 
 	}

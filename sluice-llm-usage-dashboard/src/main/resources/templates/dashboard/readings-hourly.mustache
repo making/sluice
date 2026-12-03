@@ -1,0 +1,16 @@
+<section class="readings" aria-label="Totals for the window">
+  <p class="reading reading--hero">
+    <span class="reading__label">Tokens</span>
+    <span class="reading__value">{{totals.tokens}}</span>
+  </p>
+  <dl class="reading-grid">
+    <div class="reading"><dt>Requests</dt><dd>{{totals.requests}}</dd></div>
+    <div class="reading"><dt>Errors</dt><dd>{{totals.errors}} <span class="reading__note">({{totals.errorRate}})</span></dd></div>
+    {{#totals.meanLatency}}<div class="reading"><dt>Mean latency</dt><dd>{{totals.meanLatency}}</dd></div>{{/totals.meanLatency}}
+    {{#totals.p95Latency}}<div class="reading"><dt>p95 latency</dt><dd>{{totals.p95Latency}}</dd></div>{{/totals.p95Latency}}
+    <div class="reading"><dt>Input</dt><dd>{{totals.input}}</dd></div>
+    <div class="reading"><dt>Output</dt><dd>{{totals.output}}</dd></div>
+    <div class="reading"><dt>Cache read</dt><dd>{{totals.cacheRead}}</dd></div>
+    <div class="reading"><dt>Cache creation</dt><dd>{{totals.cacheCreation}}</dd></div>
+  </dl>
+</section>

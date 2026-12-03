@@ -50,6 +50,14 @@ public final class Numbers {
 		return percent(part, total);
 	}
 
+	/** {@code 0.4}, {@code 85}, {@code 1.2K}: a rate, one decimal only while small. */
+	public static String rate(double perSecond) {
+		if (perSecond < 10) {
+			return String.format(Locale.ROOT, "%.1f", perSecond);
+		}
+		return String.format(Locale.ROOT, "%.0f", perSecond);
+	}
+
 	/** {@code 520 ms}, {@code 1.4 s}, {@code 12m 03s}. */
 	public static String duration(long millis) {
 		if (millis < 1_000) {

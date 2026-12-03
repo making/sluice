@@ -16,8 +16,9 @@ import org.springframework.boot.context.properties.bind.DefaultValue;
  * @param detailRegion the per-request records' region (expired by its TTL)
  * @param recentRequests whether the recent-requests view is served; off by default
  * because the detail region needs an index on {@code started_at}
- * @param outcomes whether the outcome breakdown is served from the detail region; on by
- * default, and efficient once the detail region has the {@code started_at} index
+ * @param outcomes whether the detail-region views (the outcome breakdown and the latency
+ * distribution) are served; on by default, and efficient once the detail region has the
+ * {@code started_at} index
  */
 @ConfigurationProperties("sluice.llm-usage")
 public record LlmUsageProperties(@Nullable Gemfire gemfire, @DefaultValue("sluice_llm_usage_daily") String dailyRegion,

@@ -25,10 +25,16 @@ from `sluice-client`, whose `llm-usage` sink uses it too.
   24). Overview hourly shows the hourly totals, requests per hour (errors and cuts in a
   strip beneath), tokens per hour stacked by kind, and the window's outcomes. Every other
   page has the same content in both modes: the Routes, Models and Clients tables over
-  the window, and a name's own page with the readings,
+  the window (hourly lists add each name's mean duration and output tokens a second of
+  wall time), and a name's own page with the readings,
   the hourly charts, the outcome breakdown and a crumb back to the list. There are no
   filter inputs; a name is reached by its table row. Hours and labels are local time; the
   window itself is epoch hours of `started_at`.
+- **Latency** (hourly only): the window's mean request duration per hour, the cumulative
+  distribution of every request's `duration_ms` (log time axis) with p50 / p95 / p99, and
+  each outcome's mean and slowest request in the outcomes table. The daily aggregates
+  carry no duration, so daily mode has none of this; the outcomes table there still shows
+  durations, because that query reads the detail region.
 - **Recent requests** (`/requests`): the newest detail records, filterable by route,
   model and outcome. It is **off by default** (`sluice.llm-usage.recent-requests=false`)
   because the detail region has no index on `started_at`; enable it after creating one
@@ -68,6 +74,14 @@ them carry the same numbers.
   `status_<code>` in the fault colour — and every bar names its outcome and count.
 - **APIs**: the range's (or window's) requests per API, from the same aggregates as the
   page, as ranked bars beside the outcomes; every bar names its API and count.
+- **Latency per hour**: the mean duration of each hour as a trace; each point's tooltip
+  carries that hour's slowest request and its count. Hours without requests leave a gap.
+- **Latency distribution**: the cumulative share of requests at or under each duration,
+  drawn on a base-10 time axis, with p50 / p95 / p99 marked and labelled in place. The
+  band table beneath names each band's requests and share. Bands are one second under a
+  minute and widen past it (up to twelve bands), so a ten-minute `cut` does not flatten
+  the plot; a percentile is the middle of the band it falls in, and its resolution is that
+  band's.
 
 ## Range and time
 
@@ -117,32 +131,56 @@ every value is a positional `Value`. The query asks for 51 rows and the page sho
 that is why the view is off by default.
 
 The outcome breakdown (on by default) is one aggregate over the same window, optionally
-narrowed to a route, model or client:
+narrowed to a route, model or client; it also sums the durations (its mean) and keeps
+their maximum (its slowest):
 
 ```sql
 SELECT r.outcome AS outcome, COUNT(*) AS requests,
        SUM(r.input_tokens) AS input, SUM(r.output_tokens) AS output,
        SUM(r.cache_read_tokens) AS cache_read,
-       SUM(r.cache_creation_tokens) AS cache_creation
+       SUM(r.cache_creation_tokens) AS cache_creation,
+       SUM(r.duration_ms) AS duration_ms, MAX(r.duration_ms) AS max_duration_ms
 FROM /sluice_llm_usage r
 WHERE r.started_at >= $1 AND r.started_at < $2
   [AND r.route = $n] [AND r.model = $n] [AND r.client_id = $n]
 GROUP BY r.outcome
 ```
 
-The hourly view groups the same region by the epoch hour and outcome:
+The hourly view groups the same region by the epoch hour and outcome, with the same
+duration sums and maxima:
 
 ```sql
 SELECT r.started_at / 3600000 AS hour, r.outcome AS outcome, r.api AS api,
        COUNT(*) AS requests,
        SUM(r.input_tokens) AS input, SUM(r.output_tokens) AS output,
        SUM(r.cache_read_tokens) AS cache_read,
-       SUM(r.cache_creation_tokens) AS cache_creation
+       SUM(r.cache_creation_tokens) AS cache_creation,
+       SUM(r.duration_ms) AS duration_ms, MAX(r.duration_ms) AS max_duration_ms
 FROM /sluice_llm_usage r
 WHERE r.started_at >= $1 AND r.started_at < $2
   [AND r.route = $n] [AND r.model = $n] [AND r.client_id = $n]
 GROUP BY r.started_at / 3600000, r.outcome, r.api
 ```
+
+The hourly lists add `SUM(r.duration_ms) AS duration_ms` to the same grouping by route,
+model or client; the mean is that over the requests and the rate is its output tokens
+over it.
+
+The latency distribution is one-second buckets over the window, optionally narrowed the
+same way:
+
+```sql
+SELECT r.duration_ms / 1000 AS bucket_s, COUNT(*) AS requests,
+       SUM(r.duration_ms) AS duration_ms, MAX(r.duration_ms) AS max_duration_ms
+FROM /sluice_llm_usage r
+WHERE r.started_at >= $1 AND r.started_at < $2
+  [AND r.route = $n] [AND r.model = $n] [AND r.client_id = $n]
+GROUP BY r.duration_ms / 1000
+```
+
+The buckets are folded in Java: the counts give the percentiles, the sums the mean, the
+maxima the slowest. A clustered `SUM` arrives as `int32` while it fits and `int64` past
+that, as for the other aggregates.
 
 The API breakdown is folded from those same rows (daily: the `api` column of the daily
 aggregates), so it never costs another query.
@@ -168,7 +206,12 @@ example, the region is missing), the page says so and the daily views still rend
 | `daily-region` | `sluice_llm_usage_daily` | the daily aggregates |
 | `detail-region` | `sluice_llm_usage` | the per-request records |
 | `recent-requests` | `false` | serve `/requests` |
-| `outcomes` | `true` | serve the outcome breakdown from the detail region |
+| `outcomes` | `true` | serve the detail-region views: the outcome breakdown and the latency distribution |
+
+The latency distribution and the outcome breakdown both read the detail region, so both
+are off with `outcomes=false` (the per-hour mean, like the tables' mean and rate, comes
+with queries that run anyway). The daily aggregates carry no duration, which is why
+daily mode shows no latency.
 
 The cluster identity needs `DATA:READ` only ([.kb/llm-usage-gemfire-setup.md](llm-usage-gemfire-setup.md)).
 There is no authentication gate in the application; put it where only the intended
@@ -253,7 +296,8 @@ default because it needs an index on `started_at` in the detail region.
 
 `sluice-gemfire`'s tests run a GemFire service and a locator's xDS in process. The
 dashboard's `GemfireUsageReaderTest` reuses that service (the module depends on the
-`sluice-gemfire` test-jar) and pins the OQL strings of all three queries, their
-parameters, the int32/int64 sum reading, an empty answer and an unavailable cluster. `DashboardRenderingTest` renders
-the view model to HTML with Mustache and asserts the figures, the tables, the chart's SVG
-and the unreachable state; there are no pixel or timing assertions.
+`sluice-gemfire` test-jar) and pins the OQL strings of the queries, their parameters, the
+int32/int64 sum reading, an empty answer and an unavailable cluster. `DashboardRenderingTest` renders
+the view model to HTML with Mustache and asserts the figures, the tables, the charts' SVG
+(including the latency distribution's percentiles) and the unreachable state; there are
+no pixel or timing assertions.

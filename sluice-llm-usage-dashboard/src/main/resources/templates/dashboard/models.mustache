@@ -5,11 +5,15 @@
 {{>dashboard/unreachable}}
 {{^error}}
 <div class="table-wrap">
-  <table class="ledger">
-    {{>dashboard/bucket-head}}
+  <table class="ledger{{#hourlyMode}} ledger--hourly{{/hourlyMode}}">
+    {{#hourlyMode}}{{>dashboard/bucket-head-hourly}}{{/hourlyMode}}
+    {{^hourlyMode}}{{>dashboard/bucket-head}}{{/hourlyMode}}
     <tbody>
-    {{#models}}{{>dashboard/bucket-row}}{{/models}}
-    {{^models}}<tr><td class="state" colspan="10">No models in this range.</td></tr>{{/models}}
+    {{#models}}
+    {{#hourlyMode}}{{>dashboard/bucket-row-hourly}}{{/hourlyMode}}
+    {{^hourlyMode}}{{>dashboard/bucket-row}}{{/hourlyMode}}
+    {{/models}}
+    {{^models}}<tr><td class="state" colspan="12">No models in this range.</td></tr>{{/models}}
     </tbody>
   </table>
 </div>

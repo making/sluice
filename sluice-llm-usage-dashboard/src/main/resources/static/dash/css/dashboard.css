@@ -783,6 +783,20 @@ a.chart-legend__item.is-current {
 	white-space: nowrap;
 }
 
+/* the hourly lists carry two columns more: tighten the grid and let a header wrap */
+.ledger--hourly {
+	font-size: 0.78rem;
+}
+
+.ledger--hourly th,
+.ledger--hourly td {
+	padding: 0.38rem 0.42rem;
+}
+
+.ledger--hourly thead th {
+	white-space: normal;
+}
+
 .ledger tbody tr:hover {
 	background: var(--measure-soft);
 }
@@ -813,6 +827,18 @@ a.chart-legend__item.is-current {
 
 .chart-cut {
 	fill: var(--amber);
+}
+
+.chart-latency-marker {
+	stroke: var(--ink-soft);
+	stroke-width: 1;
+	stroke-dasharray: 3 3;
+}
+
+.chart-latency-label {
+	fill: var(--ink);
+	font-family: var(--mono);
+	font-size: 11px;
 }
 
 .foot {

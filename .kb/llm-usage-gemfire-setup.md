@@ -202,10 +202,10 @@ Its configuration is `sluice.llm-usage.gemfire.*` (the same locator / server / m
 token keys as the sink), plus `sluice.llm-usage.daily-region` and `detail-region`. A
 separate certificate per client is the rule; do not reuse the sink's identity.
 
-The recent-requests view, the outcome breakdown and the hourly view read the detail
-region, all windowing it by `started_at` (the hourly view also groups by
-`started_at / 3600000`). Create this index on every member once (the daily views do not
-need it):
+The recent-requests view, the outcome breakdown, the hourly view and the latency
+distribution read the detail region, all windowing it by `started_at` (the hourly view
+also groups by `started_at / 3600000`, the distribution by `duration_ms / 1000`). Create
+this index on every member once (the daily views do not need it):
 
 ```text
 gfsh> create index --name=usage_detail_started --region=/sluice_llm_usage \

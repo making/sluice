@@ -6,11 +6,15 @@
 {{^error}}
 <p class="page-note">A route is one consumer today.</p>
 <div class="table-wrap">
-  <table class="ledger">
-    {{>dashboard/bucket-head-lastday}}
+  <table class="ledger{{#hourlyMode}} ledger--hourly{{/hourlyMode}}">
+    {{#hourlyMode}}{{>dashboard/bucket-head-hourly}}{{/hourlyMode}}
+    {{^hourlyMode}}{{>dashboard/bucket-head-lastday}}{{/hourlyMode}}
     <tbody>
-    {{#routes}}{{>dashboard/bucket-row-lastday}}{{/routes}}
-    {{^routes}}<tr><td class="state" colspan="11">No routes in this range.</td></tr>{{/routes}}
+    {{#routes}}
+    {{#hourlyMode}}{{>dashboard/bucket-row-hourly}}{{/hourlyMode}}
+    {{^hourlyMode}}{{>dashboard/bucket-row-lastday}}{{/hourlyMode}}
+    {{/routes}}
+    {{^routes}}<tr><td class="state" colspan="12">No routes in this range.</td></tr>{{/routes}}
     </tbody>
   </table>
 </div>

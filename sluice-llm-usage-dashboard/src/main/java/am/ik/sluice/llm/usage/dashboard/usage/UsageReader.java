@@ -38,4 +38,11 @@ public interface UsageReader {
 	/** The window's hours and outcomes per route, model or client. */
 	List<HourlyDimensionRow> hourlyBy(HourlyWindow window, Dimension dimension) throws GemfireException;
 
+	/**
+	 * The window's durations in one-second buckets, optionally narrowed to a route, model
+	 * or client.
+	 */
+	List<LatencyRow> latency(HourlyWindow window, @Nullable String route, @Nullable String model,
+			@Nullable String client) throws GemfireException;
+
 }

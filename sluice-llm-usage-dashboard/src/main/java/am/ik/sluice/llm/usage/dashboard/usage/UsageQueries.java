@@ -59,7 +59,8 @@ public final class UsageQueries {
 	static String outcomes(String region, @Nullable String route, @Nullable String model, @Nullable String client) {
 		StringBuilder oql = new StringBuilder("SELECT r.outcome AS outcome, COUNT(*) AS requests, ")
 			.append("SUM(r.input_tokens) AS input, SUM(r.output_tokens) AS output, ")
-			.append("SUM(r.cache_read_tokens) AS cache_read, SUM(r.cache_creation_tokens) AS cache_creation ")
+			.append("SUM(r.cache_read_tokens) AS cache_read, SUM(r.cache_creation_tokens) AS cache_creation, ")
+			.append("SUM(r.duration_ms) AS duration_ms, MAX(r.duration_ms) AS max_duration_ms ")
 			.append("FROM /")
 			.append(region)
 			.append(" r WHERE r.started_at >= $1 AND r.started_at < $2");
@@ -84,7 +85,8 @@ public final class UsageQueries {
 		StringBuilder oql = new StringBuilder("SELECT r.started_at / 3600000 AS hour, r.outcome AS outcome, ")
 			.append("r.api AS api, COUNT(*) AS requests, SUM(r.input_tokens) AS input, ")
 			.append("SUM(r.output_tokens) AS output, ")
-			.append("SUM(r.cache_read_tokens) AS cache_read, SUM(r.cache_creation_tokens) AS cache_creation ")
+			.append("SUM(r.cache_read_tokens) AS cache_read, SUM(r.cache_creation_tokens) AS cache_creation, ")
+			.append("SUM(r.duration_ms) AS duration_ms, MAX(r.duration_ms) AS max_duration_ms ")
 			.append("FROM /")
 			.append(region)
 			.append(" r WHERE r.started_at >= $1 AND r.started_at < $2");
@@ -127,9 +129,33 @@ public final class UsageQueries {
 		return "SELECT r." + dimension.field() + " AS name, r.outcome AS outcome, "
 				+ "r.started_at / 3600000 AS hour, COUNT(*) AS requests, SUM(r.input_tokens) AS input, "
 				+ "SUM(r.output_tokens) AS output, SUM(r.cache_read_tokens) AS cache_read, "
-				+ "SUM(r.cache_creation_tokens) AS cache_creation FROM /" + region
+				+ "SUM(r.cache_creation_tokens) AS cache_creation, SUM(r.duration_ms) AS duration_ms FROM /" + region
 				+ " r WHERE r.started_at >= $1 AND r.started_at < $2 GROUP BY r." + dimension.field()
 				+ ", r.outcome, r.started_at / 3600000";
+	}
+
+	/**
+	 * The window's durations in one-second buckets, from the detail region, optionally
+	 * narrowed to a route, model or client. The rows feed the latency distribution: the
+	 * counts give the percentiles, the sums the mean, the maxima the slowest.
+	 */
+	static String latency(String region, @Nullable String route, @Nullable String model, @Nullable String client) {
+		StringBuilder oql = new StringBuilder("SELECT r.duration_ms / 1000 AS bucket_s, COUNT(*) AS requests, ")
+			.append("SUM(r.duration_ms) AS duration_ms, MAX(r.duration_ms) AS max_duration_ms ")
+			.append("FROM /")
+			.append(region)
+			.append(" r WHERE r.started_at >= $1 AND r.started_at < $2");
+		int parameter = 3;
+		if (present(route)) {
+			oql.append(" AND r.route = $").append(parameter++);
+		}
+		if (present(model)) {
+			oql.append(" AND r.model = $").append(parameter++);
+		}
+		if (present(client)) {
+			oql.append(" AND r.client_id = $").append(parameter++);
+		}
+		return oql.append(" GROUP BY r.duration_ms / 1000").toString();
 	}
 
 	static List<Value> rangeParameters(UsageRange range) {

@@ -17,10 +17,19 @@ public final class HourlyLists {
 
 	/** One named row of an hourly list. */
 	public record NameBucket(String name, long requests, long errors, long inputTokens, long outputTokens,
-			long cacheReadTokens, long cacheCreationTokens, long lastHour) {
+			long cacheReadTokens, long cacheCreationTokens, long lastHour, long durationMs) {
 
 		public long tokens() {
 			return this.inputTokens + this.outputTokens + this.cacheReadTokens + this.cacheCreationTokens;
+		}
+
+		public long meanDurationMs() {
+			return this.requests == 0 ? 0 : this.durationMs / this.requests;
+		}
+
+		/** Output tokens a second of the name's wall time carried, over its requests. */
+		public double outputTokensPerSecond() {
+			return this.durationMs == 0 ? 0 : this.outputTokens * 1_000.0 / this.durationMs;
 		}
 
 	}
@@ -32,8 +41,9 @@ public final class HourlyLists {
 			NameBucket current = buckets.get(row.name());
 			long errors = isError(row.outcome()) ? row.requests() : 0;
 			if (current == null) {
-				buckets.put(row.name(), new NameBucket(row.name(), row.requests(), errors, row.inputTokens(),
-						row.outputTokens(), row.cacheReadTokens(), row.cacheCreationTokens(), row.hour()));
+				buckets.put(row.name(),
+						new NameBucket(row.name(), row.requests(), errors, row.inputTokens(), row.outputTokens(),
+								row.cacheReadTokens(), row.cacheCreationTokens(), row.hour(), row.durationMs()));
 			}
 			else {
 				buckets.put(row.name(),
@@ -41,7 +51,7 @@ public final class HourlyLists {
 								current.inputTokens() + row.inputTokens(), current.outputTokens() + row.outputTokens(),
 								current.cacheReadTokens() + row.cacheReadTokens(),
 								current.cacheCreationTokens() + row.cacheCreationTokens(),
-								Math.max(current.lastHour(), row.hour())));
+								Math.max(current.lastHour(), row.hour()), current.durationMs() + row.durationMs()));
 			}
 		}
 		List<NameBucket> list = new ArrayList<>(buckets.values());
