@@ -184,16 +184,16 @@
       <g class="outlet">
         <path class="dry" d="M660 74H952M660 126H952"/>
         <text x="680" y="58">no entry</text>
-        <text x="680" y="152">the route's credentials are required</text>
+        <text x="680" y="152">{{#refused}}the route refused its credentials{{/refused}}{{^refused}}the route's credentials are required{{/refused}}</text>
       </g>
     </svg>
 
     <div class="notice">
       <p class="status">401 Unauthorized</p>
-      <h1>Credentials required</h1>
-      {{#host}}<p class="lede"><span class="mono">{{host}}</span> requires credentials this request did not carry.</p>{{/host}}
-      {{^host}}<p class="lede">This route requires credentials this request did not carry.</p>{{/host}}
-      <p class="hint">Send the request again with the route's credentials.</p>
+      <h1>{{#refused}}Credentials refused{{/refused}}{{^refused}}Credentials required{{/refused}}</h1>
+      {{#host}}<p class="lede"><span class="mono">{{host}}</span> {{#refused}}refused the credentials this request carried.{{/refused}}{{^refused}}requires credentials this request did not carry.{{/refused}}</p>{{/host}}
+      {{^host}}<p class="lede">{{#refused}}This route refused the credentials this request carried.{{/refused}}{{^refused}}This route requires credentials this request did not carry.{{/refused}}</p>{{/host}}
+      <p class="hint">{{#refused}}Send the request again with credentials the route accepts.{{/refused}}{{^refused}}Send the request again with the route's credentials.{{/refused}}</p>
     </div>
   </div>
 

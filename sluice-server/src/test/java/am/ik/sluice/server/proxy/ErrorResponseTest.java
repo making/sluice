@@ -97,6 +97,18 @@ class ErrorResponseTest {
 			.isEqualTo("HTTP/1.1 401 Unauthorized\r\nContent-Type: application/problem+json\r\n" + "Content-Length: "
 					+ json.length() + "\r\nCache-Control: no-store\r\n"
 					+ "WWW-Authenticate: Bearer realm=\"a\"\r\nConnection: close\r\n\r\n" + json);
+		String refused = "{\"type\":\"about:blank\",\"title\":\"Unauthorized\",\"status\":401,"
+				+ "\"detail\":\"The credentials presented were refused.\"}";
+		assertThat(new String(
+				this.errorResponse.refusal(head, new Verdict.Unauthorized("invalid", List.of("Bearer realm=\"a\""))),
+				StandardCharsets.US_ASCII))
+			.contains("HTTP/1.1 401 Unauthorized\r\n", "WWW-Authenticate: Bearer realm=\"a\"\r\n")
+			.endsWith(refused);
+		ErrorResponse.StreamPage refusedPage = this.errorResponse.refusalPage("a.local",
+				new ConnectionHeadParser.Head.Request("GET", "/", "2", true),
+				new Verdict.Unauthorized("invalid", List.of("Bearer realm=\"a\"")));
+		assertThat(refusedPage.headers().status()).hasToString("401");
+		assertThat(new String(refusedPage.body(), StandardCharsets.UTF_8)).isEqualTo(refused);
 		assertThat(new String(this.errorResponse.busy(head, Duration.ofSeconds(7)), StandardCharsets.US_ASCII))
 			.contains("Content-Type: application/problem+json\r\n", "Retry-After: 7\r\n",
 					"\"status\":503,\"detail\":\"The server is at its connection limit.\"}");

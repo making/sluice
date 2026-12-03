@@ -315,7 +315,9 @@ docker run --rm --pull always --name sluice-server -p 8000:8000 -p 8001:8001 -p 
 
 - A route can require HTTP Basic, `Bearer` (a static token or an OIDC JWT) or an API token header.
   A request passes with any one credential of its route; otherwise it is answered
-  `401` with a `WWW-Authenticate` challenge and never reaches the upstream.
+  `401` with a `WWW-Authenticate` challenge and never reaches the upstream. The error says
+  whether the request carried no credential (`Credentials are required.`) or one the route
+  refused (`The credentials presented were refused.`).
 - A key beginning `*.` (`*.llm.example.com`) is a host suffix: it applies to every request whose
   routed host ends with that suffix (port dropped, case-insensitive, one label before it at
   least; the apex is not covered), whatever route -- literal host or `host-pattern` -- serves it.

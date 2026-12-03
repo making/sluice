@@ -28,6 +28,9 @@ credential cache, the browser sign-in and the refusal logs.
 - A request passes with any one credential of its route. Otherwise it is answered `401` with a
   `WWW-Authenticate` challenge per scheme of the route (`Basic realm="<realm>", charset="UTF-8"`,
   `Bearer realm="<realm>"`, `<api-token-header> realm="<realm>"`) and never reaches the upstream.
+  The problem details document says `Credentials are required.` when the request carried none,
+  `The credentials presented were refused.` when it carried one the route refused (the page and
+  its title say the same).
   A request carrying a credential header of the route twice is refused whatever the values.
 - OIDC tokens (resource-server style, for API and machine clients): a signed JWT passes when its
   signature verifies against the provider's keys with an allowed algorithm, it carries `exp`,

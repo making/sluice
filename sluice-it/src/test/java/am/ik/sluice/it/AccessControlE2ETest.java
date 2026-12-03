@@ -353,6 +353,13 @@ class AccessControlE2ETest {
 		assertThat(refused).as("the first request").startsWith("HTTP/1.1 401 Unauthorized\r\n");
 		assertThat(refused).contains("\r\nWWW-Authenticate: " + scheme.challenge() + "\r\n").endsWith("</html>\n");
 
+		String refusedInvalid = raw("GET /wrong HTTP/1.1\r\nHost: " + scheme.host() + "\r\n" + scheme.header() + ": "
+				+ scheme.wrong() + "\r\nAccept: text/html\r\n\r\n");
+		assertThat(refusedInvalid).as("a credential the route refused")
+			.startsWith("HTTP/1.1 401 Unauthorized\r\n")
+			.contains("<h1>Credentials refused</h1>", "refused the credentials this request carried")
+			.endsWith("</html>\n");
+
 		Response passed = exchange("GET / HTTP/1.1\r\nHost: " + scheme.host() + "\r\n" + scheme.header() + ": "
 				+ scheme.good() + "\r\nConnection: close\r\n\r\n");
 		assertThat(passed.statusLine).isEqualTo("HTTP/1.1 200 OK");

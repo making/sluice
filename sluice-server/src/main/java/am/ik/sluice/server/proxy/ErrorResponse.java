@@ -36,17 +36,18 @@ import am.ik.sluice.server.auth.Verdict;
  * closes: the 503 no-route page for a request no tunnel session can serve, the 403
  * forbidden page for a peer address the access control excludes, the 401 unauthorized
  * page with the route's {@code WWW-Authenticate} challenges for a request without its
- * credentials, the 503 busy page with {@code Retry-After} for a request whose credentials
- * could not be checked for the checks in flight or for its OIDC provider's keys not
- * loaded, the browser sign-in's bodiless 302 with its {@code Location} and
- * {@code Set-Cookie}s and its 403 denied page (a signed-in user the route does not admit,
- * a sign-in over plaintext, a failed callback), a bare HTTP/1.1 400 for a malformed
- * request, the 502 page for a request its upstream lost before answering (HTTP/1.1: on
- * its connection; HTTP/2: on its stream), a bodiless HTTP/2 421 for a stream of a route
- * reached over HTTP/1.1 only, a GOAWAY {@code COMPRESSION_ERROR} for an HTTP/2 head whose
- * header block does not decode, a GOAWAY processing no stream for an HTTP/2 connection
- * whose relay does not fit, and the 503 busy page with {@code Retry-After} for a request
- * past the connection limit. The default error is a problem details document (RFC 9457,
+ * credentials -- or whose credentials it refused, saying that instead --, the 503 busy
+ * page with {@code Retry-After} for a request whose credentials could not be checked for
+ * the checks in flight or for its OIDC provider's keys not loaded, the browser sign-in's
+ * bodiless 302 with its {@code Location} and {@code Set-Cookie}s and its 403 denied page
+ * (a signed-in user the route does not admit, a sign-in over plaintext, a failed
+ * callback), a bare HTTP/1.1 400 for a malformed request, the 502 page for a request its
+ * upstream lost before answering (HTTP/1.1: on its connection; HTTP/2: on its stream), a
+ * bodiless HTTP/2 421 for a stream of a route reached over HTTP/1.1 only, a GOAWAY
+ * {@code COMPRESSION_ERROR} for an HTTP/2 head whose header block does not decode, a
+ * GOAWAY processing no stream for an HTTP/2 connection whose relay does not fit, and the
+ * 503 busy page with {@code Retry-After} for a request past the connection limit. The
+ * default error is a problem details document (RFC 9457,
  * {@code application/problem+json}) ({@link ConnectionHeadParser.Head.Request#json});
  * only a request whose {@code Accept} names {@code text/html} gets the page in place of
  * it; the headers stay headers.
@@ -82,6 +83,9 @@ public class ErrorResponse {
 
 	private final Page unauthorized;
 
+	/** The unauthorized page of a request that carried credentials the route refused. */
+	private final Page refused;
+
 	private final Page denied;
 
 	ErrorResponse(Mustache.Compiler compiler) {
@@ -95,6 +99,8 @@ public class ErrorResponse {
 				"The server is at its connection limit.");
 		this.unauthorized = new Page(compiler.loadTemplate("proxy/unauthorized"), "401 Unauthorized",
 				"Credentials are required.");
+		this.refused = new Page(compiler.loadTemplate("proxy/unauthorized"),
+				new Status("401 Unauthorized", List.of(), Cause.REFUSED), "The credentials presented were refused.");
 		this.denied = new Page(compiler.loadTemplate("proxy/denied"), "403 Forbidden", "");
 	}
 
@@ -121,14 +127,25 @@ public class ErrorResponse {
 	}
 
 	/**
+	 * The page of a request refused for its credentials: the one without them
+	 * ({@code reason} {@code missing}), or the one whose credentials were refused.
+	 */
+	private Page challenged(String reason, List<String> challenges) {
+		Page page = "missing".equals(reason) ? this.unauthorized : this.refused;
+		return page.challenging(challenges);
+	}
+
+	/**
 	 * The answer to a request its route's credential check answered:
-	 * {@link #unauthorized}, the busy page of {@link #verificationBusy} /
-	 * {@link Verdict.Unavailable}, the denied page of {@link Verdict.Forbidden} or the
-	 * redirect of {@link Verdict.Redirect}; empty for a verdict that passes.
+	 * {@link #unauthorized} (or, for credentials it refused, the same page saying so),
+	 * the busy page of {@link #verificationBusy} / {@link Verdict.Unavailable}, the
+	 * denied page of {@link Verdict.Forbidden} or the redirect of
+	 * {@link Verdict.Redirect}; empty for a verdict that passes.
 	 */
 	public byte[] refusal(ConnectionHeadParser.Head head, Verdict verdict) {
 		return switch (verdict) {
-			case Verdict.Unauthorized unauthorized -> this.unauthorized(head, unauthorized.challenges());
+			case Verdict.Unauthorized unauthorized ->
+				this.render(head, this.challenged(unauthorized.reason(), unauthorized.challenges()));
 			case Verdict.Busy busy -> this.verificationBusy(head, busy.retryAfter());
 			case Verdict.Unavailable unavailable ->
 				this.render(head, this.busy.keysUnloaded().retryingAfter(unavailable.retryAfter().toSeconds()));
@@ -140,16 +157,17 @@ public class ErrorResponse {
 
 	/**
 	 * The page on a single stream its route's credential check answered, for a relay
-	 * whose HTTP/2 codec frames it: {@link #unauthorizedPage},
-	 * {@link #verificationBusyPage}, the busy page of {@link Verdict.Unavailable}, the
-	 * denied page of {@link Verdict.Forbidden} or the redirect of
-	 * {@link Verdict.Redirect}.
+	 * whose HTTP/2 codec frames it: the unauthorized page (or the one saying the
+	 * credentials were refused), {@link #verificationBusyPage}, the busy page of
+	 * {@link Verdict.Unavailable}, the denied page of {@link Verdict.Forbidden} or the
+	 * redirect of {@link Verdict.Redirect}.
 	 * @throws IllegalArgumentException for a verdict that passes
 	 */
 	public StreamPage refusalPage(@Nullable String host, ConnectionHeadParser.Head.@Nullable Request request,
 			Verdict verdict) {
 		return switch (verdict) {
-			case Verdict.Unauthorized unauthorized -> this.unauthorizedPage(host, request, unauthorized.challenges());
+			case Verdict.Unauthorized unauthorized ->
+				this.streamPage(this.challenged(unauthorized.reason(), unauthorized.challenges()), host, request);
 			case Verdict.Busy busy -> this.verificationBusyPage(host, request, busy.retryAfter());
 			case Verdict.Unavailable unavailable -> this.streamPage(
 					this.busy.keysUnloaded().retryingAfter(unavailable.retryAfter().toSeconds()), host, request);
@@ -249,15 +267,6 @@ public class ErrorResponse {
 	 */
 	public StreamPage forbiddenPage(@Nullable String host, ConnectionHeadParser.Head.@Nullable Request request) {
 		return this.streamPage(this.forbidden, host, request);
-	}
-
-	/**
-	 * The unauthorized page with the challenges on a single stream, for a relay whose
-	 * HTTP/2 codec frames it.
-	 */
-	public StreamPage unauthorizedPage(@Nullable String host, ConnectionHeadParser.Head.@Nullable Request request,
-			List<String> challenges) {
-		return this.streamPage(this.unauthorized.challenging(challenges), host, request);
 	}
 
 	/**
@@ -527,6 +536,9 @@ public class ErrorResponse {
 
 		/** The OIDC provider's keys are not loaded. */
 		KEYS,
+
+		/** The request carried credentials the route refused. */
+		REFUSED,
 
 		/** A signed-in user the route does not admit. */
 		DENIED,
