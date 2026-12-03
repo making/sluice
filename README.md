@@ -850,56 +850,6 @@ its discovery document advertises an `end_session_endpoint`; register
 `http://<server>:8081/login?logout` as the post-logout redirect URI. Providers without one
 (e.g. Google) end only the console session.
 
-#### LLM usage dashboard
-
-`sluice-llm-usage-dashboard` is a standalone, read-only web UI over the regions the
-`llm-usage` sink fills (see [Filters](.kb/client-filters.md)): the range's totals, a daily
-or hourly requests trend (a route, model or client opens the same view narrowed to it), a
-stacked chart of the four token kinds (input, output, cache read, cache creation), the
-outcome and API breakdowns, and ranked bars for routes and models. It queries
-the cluster directly through GemFire for gRPC -- no tunnel and no sluice server -- with
-its own read-only identity (`DATA:READ`).
-
-```text
-java -jar sluice-llm-usage-dashboard/target/sluice-llm-usage-dashboard-0.0.1-SNAPSHOT-exec.jar \
-  --sluice.llm-usage.gemfire.locators=gf-locator-1.example.com:50051 \
-  --sluice.llm-usage.gemfire.ca-pem=ca.pem \
-  --sluice.llm-usage.gemfire.cert-pem=client.pem \
-  --sluice.llm-usage.gemfire.key-pem=client.key
-```
-
-With Docker Compose against the same cluster, the read-only identity mounted into the
-container:
-
-```yaml
-services:
-  sluice-llm-usage-dashboard:
-    image: ghcr.io/making/sluice/sluice-llm-usage-dashboard:native_amd64
-    ports:
-      - "8082:8082"
-    volumes:
-      - ./certs:/certs:ro
-    command:
-      - --sluice.llm-usage.gemfire.locators=gf-locator-1.example.com:50051,gf-locator-2.example.com:50051
-      - --sluice.llm-usage.gemfire.ca-pem=/certs/ca.pem
-      - --sluice.llm-usage.gemfire.cert-pem=/certs/cert.pem
-      - --sluice.llm-usage.gemfire.key-pem=/certs/key.pem
-      # only when the certificates do not name the server
-      # - --sluice.llm-usage.gemfire.server-name=gf-server-1.example.com
-    restart: unless-stopped
-```
-
-On an Ampere host use `native_aarch64`; the `native` and `jvm` tags are multi-arch and
-work on either. A token, if the cluster uses one, comes from the environment
-(`SLUICE_LLM_USAGE_GEMFIRE_TOKEN`) rather than the argument list.
-
-It serves on `server.port` (default 8082). Days and ranges are UTC. The masthead shows
-whether the last query reached the cluster; a navigation that waits on a down cluster
-shows a progress bar instead of appearing frozen. The recent-requests view is off by
-default because it needs an index on `started_at` in the detail region.
-Views, query shape, configuration and the identity:
-[.kb/llm-usage-dashboard.md](.kb/llm-usage-dashboard.md).
-
 ## Behavior notes
 
 - The data plane relays raw bytes. With `rewrite-host=true` (a client upstream option, see [Configuration (client)](#configuration-client)) the authority (`Host` / `:authority`) is rewritten on every request of the connection, both HTTP/1.1 and h2; upgraded connections (WebSocket, h2c upgrade, CONNECT) are rewritten up to the protocol switch.
@@ -1127,7 +1077,7 @@ Under `sluice.client.upstream[n].filters[m]` they are a route's use of a filter,
 - `sluice-gemfire` - Tanzu GemFire for gRPC client: locator xDS discovery, TLS / mTLS / token, the data-plane calls and OQL; used by `sluice-client`'s `llm-usage` sink and by the usage dashboard, with its in-process mock service and locator published as a test-jar
 - `sluice-server` - exit node: gRPC control plane (`spring.grpc.server.port`, default 8001) + raw TCP data plane (`sluice.data-port`, default 8000) + actuator and management console (`server.port`, default 8081)
 - `sluice-client` - tunnel client: connects to the server, advertises upstreams, dials local upstreams on CONNECT, reconnects with jittered exponential backoff (ceiling 1s..30s, each wait drawn from its upper half), actuator on `server.port` (default 9001)
-- `sluice-llm-usage-dashboard` - read-only web UI over the `llm-usage` GemFire regions: totals and trends by route, model and client, queried directly (no tunnel); see the [dashboard section](#llm-usage-dashboard)
+- `sluice-llm-usage-dashboard` - read-only web UI over the `llm-usage` GemFire regions: totals and trends by route, model and client, queried directly (no tunnel); see [.kb/llm-usage-dashboard.md](.kb/llm-usage-dashboard.md)
 - `sluice-wicket-runtime-wasi` - experimental Rust client: like `sluice-client` on the tunnel side, but terminates HTTP and hands each request to a `wasi:http` component (wasmtime) instead of dialing a TCP upstream (also without a server: `--listen`; state in `wasi:keyvalue`; components deployed from its console by drag and drop, or as apps of several hosts by a controller through its API: `--console`, its browsers signing in through an OpenID Provider); see its README
 - `sluice-wicket-runtime-firecracker` - experimental Rust client serving each route with Firecracker microVMs over vsock, the tunnel's connections relayed verbatim to the process in the VM: VMs booted, a VM per connection cloned from a snapshot (a JVM's startup turned into a restore), a clone reused across connections, or a pool of clones, Cloud Native Buildpacks images as rootfs, source built by a builder's buildpacks in a VM; see its README
 - `sluice-wicket-cf-api` - experimental Rust Cloud Foundry API facade for wickets, one or several an app's instances spread over: the subset of Cloud Controller v3, UAA and log-cache the stock `cf` CLI (OSS v8) uses, so `cf push` deploys a wasm component (its bits, or an image in an OCI registry), or a static site (a directory with an `index.html`, served read-only by a sandboxed component), to the wickets through their app API (routes, scaling, rolling updates, stop / start, `cf logs`, `cf set-env` with `VCAP_*`), the wickets' keyvalue stores and capabilities are services (`cf create-service`, `bind-service`), and users log in through an OpenID Provider (`cf login --sso`); see its README

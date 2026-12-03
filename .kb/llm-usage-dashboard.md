@@ -174,15 +174,6 @@ The cluster identity needs `DATA:READ` only ([.kb/llm-usage-gemfire-setup.md](ll
 There is no authentication gate in the application; put it where only the intended
 readers can reach it.
 
-```text
-java -jar sluice-llm-usage-dashboard/target/sluice-llm-usage-dashboard-0.0.1-SNAPSHOT-exec.jar \
-  --sluice.llm-usage.gemfire.locators=gf-locator-1.example.com:50051 \
-  --sluice.llm-usage.gemfire.ca-pem=ca.pem \
-  --sluice.llm-usage.gemfire.cert-pem=client.pem \
-  --sluice.llm-usage.gemfire.key-pem=client.key \
-  --server.port=8082
-```
-
 The image is built as the client's is:
 
 ```text
@@ -199,6 +190,48 @@ every record of `DashboardView` is listed in
 `NativeReflectionMetadataTest` keeps that list complete, and `sluice-gemfire` carries the
 protobuf reflection metadata the client needs. Server-rendered pages, assets and queries
 are identical between the two builds.
+
+## Running
+
+As a jar:
+
+```text
+java -jar sluice-llm-usage-dashboard/target/sluice-llm-usage-dashboard-0.0.1-SNAPSHOT-exec.jar \
+  --sluice.llm-usage.gemfire.locators=gf-locator-1.example.com:50051 \
+  --sluice.llm-usage.gemfire.ca-pem=ca.pem \
+  --sluice.llm-usage.gemfire.cert-pem=client.pem \
+  --sluice.llm-usage.gemfire.key-pem=client.key \
+  --server.port=8082
+```
+
+Or with Docker Compose, the read-only identity mounted into the container:
+
+```yaml
+services:
+  sluice-llm-usage-dashboard:
+    image: ghcr.io/making/sluice/sluice-llm-usage-dashboard:native_amd64
+    ports:
+      - "8082:8082"
+    volumes:
+      - ./certs:/certs:ro
+    command:
+      - --sluice.llm-usage.gemfire.locators=gf-locator-1.example.com:50051,gf-locator-2.example.com:50051
+      - --sluice.llm-usage.gemfire.ca-pem=/certs/ca.pem
+      - --sluice.llm-usage.gemfire.cert-pem=/certs/cert.pem
+      - --sluice.llm-usage.gemfire.key-pem=/certs/key.pem
+      # only when the certificates do not name the server
+      # - --sluice.llm-usage.gemfire.server-name=gf-server-1.example.com
+    restart: unless-stopped
+```
+
+On an Ampere host use `native_aarch64`; the `native` and `jvm` tags are multi-arch and
+work on either. A token, if the cluster uses one, comes from the environment
+(`SLUICE_LLM_USAGE_GEMFIRE_TOKEN`) rather than the argument list.
+
+It serves on `server.port` (default 8082). Days and ranges are UTC. The masthead shows
+whether the last query reached the cluster; a navigation that waits on a down cluster
+shows a progress bar instead of appearing frozen. The recent-requests view is off by
+default because it needs an index on `started_at` in the detail region.
 
 ## States
 
