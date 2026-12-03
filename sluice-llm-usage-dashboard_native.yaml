@@ -1,8 +1,8 @@
-image: ghcr.io/making/sluice/sluice-llm-usage-dashboard@sha256:8e0d002fd2677ea14b9fe883f53dd14bf2583a176051142c07376c793e0b9d88
-git_revision: c2d26b970926472261bd99e8d1a0e3543b92e969
+image: ghcr.io/making/sluice/sluice-llm-usage-dashboard@sha256:cc1b006b0d171137d981fda1d06deab98eef8939f241b137f658bb746cf34d13
+git_revision: f314b90244ee4c4eabadf7f2abeca514e3a5125d
 deployment:
   image:
     repository: ghcr.io/making/sluice/sluice-llm-usage-dashboard
-    digest: sha256:8e0d002fd2677ea14b9fe883f53dd14bf2583a176051142c07376c793e0b9d88
+    digest: sha256:cc1b006b0d171137d981fda1d06deab98eef8939f241b137f658bb746cf34d13
   podLabels:
-    github.com/revision: c2d26b970926472261bd99e8d1a0e3543b92e969
+    github.com/revision: f314b90244ee4c4eabadf7f2abeca514e3a5125d
