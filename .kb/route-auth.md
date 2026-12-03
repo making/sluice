@@ -9,6 +9,19 @@ credential cache, the browser sign-in and the refusal logs.
   documents (RFC 9457); `WWW-Authenticate` and `Retry-After` stay headers. Only a request
   whose `Accept` lists `text/html` gets the HTML page instead.
 
+- A policy is configured under a literal host, a host pattern as written, `*` for the catch-all,
+  or a host suffix `*.llm.example.com` covering every host under it. A request takes the first of:
+  its route's literal host (exact), its route's key (exact), the most specific suffix of the host
+  it was routed by (the dot included, port dropped, case-insensitive, one label before it at least;
+  the apex is not covered). `*` alone is the catch-all route's key, not a suffix. A `*.` key that
+  is no host suffix (`*.`, `*.llm..example.com`, a port) fails the start. The gate and access-log
+  keys stay exact.
+- A connection the data plane cannot read (TLS passthrough, non-HTTP) to a route with no literal
+  host is refused when any suffix policy is configured and its host is unknown: its hosts may be
+  protected. tcp routes take no suffix policy. The console's `Auth:` column shows a suffix policy
+  on a literal route key only; a host pattern's hosts are unknown statically.
+- With a suffix key and browser sign-in, the provider must accept the callback of every host under
+  the suffix (`https://<host>/.sluice/oauth2/callback`).
 - A request passes with any one credential of its route. Otherwise it is answered `401` with a
   `WWW-Authenticate` challenge per scheme of the route (`Basic realm="<realm>", charset="UTF-8"`,
   `Bearer realm="<realm>"`, `<api-token-header> realm="<realm>"`) and never reaches the upstream.

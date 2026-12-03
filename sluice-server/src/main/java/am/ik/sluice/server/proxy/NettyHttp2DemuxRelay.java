@@ -728,7 +728,7 @@ final class NettyHttp2DemuxRelay {
 		NewStream stream = new NewStream(streamId, route, session, host, request, headers, endStream);
 		CompletableFuture<Verdict> verdict = this.routeAuth.verifyAsync(route,
 				ConnectionHeadParser.http2Headers(headers),
-				this.forwarding.origin(ConnectionHeadParser.http2Headers(headers), host));
+				this.forwarding.origin(ConnectionHeadParser.http2Headers(headers), host), host);
 		if (verdict.isDone()) {
 			verifiedLocked(stream, verdict);
 		}

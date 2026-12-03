@@ -898,9 +898,11 @@ public record SluiceServerProperties(Set<String> token, @Nullable String tokenFi
 	 *
 	 * @param gate the gate each route starts from: the console opens and shuts route
 	 * gates in memory, on restart every route comes back to this; absent = open
-	 * @param auth the credentials the requests of a route must carry; absent = none. Only
-	 * a request the data plane reads can be checked: a tcp route's key fails the start, a
-	 * TLS passthrough or non-HTTP connection to the route is refused
+	 * @param auth the credentials the requests of a route must carry; absent = none. A
+	 * key beginning {@code *.} is a host suffix and protects every host under it whatever
+	 * route serves it. Only a request the data plane reads can be checked: a tcp route's
+	 * key fails the start, a TLS passthrough or non-HTTP connection to the route is
+	 * refused
 	 * @param accessLog the access log lines of a route, in place of
 	 * {@code sluice.access-log}'s; absent = those
 	 * @param sessionSecret the secret the browser sign-in's cookies are sealed with (at

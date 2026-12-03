@@ -7,6 +7,7 @@ import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.HexFormat;
@@ -57,7 +58,9 @@ import am.ik.sluice.server.route.Router;
  * {@link BearerScheme}, {@link ApiTokenScheme}); a header's value goes to the first
  * scheme of the header whose auth-scheme token it carries that
  * {@link CredentialScheme#takes takes} it. A request whose JWT could not be checked for
- * its provider's keys not loaded is {@link Verdict.Unavailable}.
+ * its provider's keys not loaded is {@link Verdict.Unavailable}. A key beginning
+ * {@code *.} is a host suffix: its policy applies to a request whose routed host ends
+ * with it, whatever the route's shape, after the route's literal host and exact key.
  * <p>
  * Every secret is matched by the server's {@link PasswordEncoder} by its {@code {id}}
  * prefix; a secret without one, with an unknown id or malformed for its encoder fails the
@@ -101,6 +104,13 @@ public class RouteAuthenticator implements AutoCloseable {
 	private static final String PREFLIGHT_METHOD = "access-control-request-method";
 
 	private final Map<String, Policy> policies;
+
+	/**
+	 * The policies configured for a host suffix
+	 * ({@code sluice.route.auth.[*.example.com]}), the most specific first: the host must
+	 * end with the suffix, a dot included, one label after it at least.
+	 */
+	private final List<SuffixPolicy> suffixes;
 
 	private final PasswordEncoder encoder;
 
@@ -157,11 +167,17 @@ public class RouteAuthenticator implements AutoCloseable {
 		this.executor = executor;
 		this.issuers = issuers;
 		Map<String, Policy> policies = new TreeMap<>();
+		List<SuffixPolicy> suffixes = new ArrayList<>();
 		try {
 			byte[] secret = this.sessionSecret(properties);
 			properties.route().auth().forEach((key, auth) -> {
 				String normalized = normalize(key);
-				policies.put(normalized, this.policy(normalized, auth, secret));
+				if (normalized.startsWith("*.")) {
+					suffixes.add(new SuffixPolicy(suffixOf(normalized), this.policy(normalized, auth, secret)));
+				}
+				else {
+					policies.put(normalized, this.policy(normalized, auth, secret));
+				}
 			});
 		}
 		catch (RuntimeException e) {
@@ -169,13 +185,18 @@ public class RouteAuthenticator implements AutoCloseable {
 			throw e;
 		}
 		this.policies = Map.copyOf(policies);
-		if (!policies.isEmpty() && properties.dataTlsBundle() == null) {
+		suffixes.sort(Comparator.comparingInt((SuffixPolicy suffix) -> suffix.suffix().length())
+			.reversed()
+			.thenComparing(SuffixPolicy::suffix));
+		this.suffixes = List.copyOf(suffixes);
+		List<Policy> configured = new ArrayList<>(policies.values());
+		suffixes.forEach(suffix -> configured.add(suffix.policy()));
+		if (!configured.isEmpty() && properties.dataTlsBundle() == null) {
 			log.warn(
 					"routes {} require credentials, yet the data plane terminates no TLS (sluice.data-tls-bundle unset): "
 							+ "their credentials cross it in cleartext unless a front end terminates TLS",
-					policies.keySet());
-			List<String> signingIn = policies.values()
-				.stream()
+					configured.stream().map(Policy::key).toList());
+			List<String> signingIn = configured.stream()
 				.filter(policy -> policy.signIn() != null)
 				.map(Policy::key)
 				.toList();
@@ -236,12 +257,14 @@ public class RouteAuthenticator implements AutoCloseable {
 	 * {@link Verdict#OPEN} for a route without any. Blocks while a slow check runs
 	 * ({@link #verifyAsync}): for a caller on a thread of its own.
 	 * @param origin the origin the client addressed, which the browser sign-in returns to
+	 * @param host the host the request was routed by, port and all; null when it carried
+	 * none, the route's literal host deciding then
 	 * @throws IllegalStateException interrupted while waiting for a slow check (the
 	 * thread's interrupt status set again), or the check failed
 	 */
-	public Verdict verify(Router.Route route, RequestHeaders headers, Origin origin) {
+	public Verdict verify(Router.Route route, RequestHeaders headers, Origin origin, @Nullable String host) {
 		try {
-			return verifyAsync(route, headers, origin).get();
+			return verifyAsync(route, headers, origin, host).get();
 		}
 		catch (InterruptedException e) {
 			Thread.currentThread().interrupt();
@@ -269,9 +292,12 @@ public class RouteAuthenticator implements AutoCloseable {
 	 * without any, a signed-in user is forbidden, and a browser's navigation is
 	 * redirected to the provider.
 	 * @param origin the origin the client addressed, which the browser sign-in returns to
+	 * @param host the host the request was routed by, port and all; null when it carried
+	 * none, the route's literal host deciding then
 	 */
-	public CompletableFuture<Verdict> verifyAsync(Router.Route route, RequestHeaders headers, Origin origin) {
-		Policy policy = this.policy(route);
+	public CompletableFuture<Verdict> verifyAsync(Router.Route route, RequestHeaders headers, Origin origin,
+			@Nullable String host) {
+		Policy policy = this.policy(route, host);
 		if (policy == null) {
 			return CompletableFuture.completedFuture(Verdict.OPEN);
 		}
@@ -332,46 +358,101 @@ public class RouteAuthenticator implements AutoCloseable {
 
 	/**
 	 * Whether the route requires credentials: a connection to it the data plane cannot
-	 * read a request of (TLS passthrough, a non-HTTP protocol) is refused.
+	 * read a request of (TLS passthrough, a non-HTTP protocol) is refused. When the host
+	 * is unknown and suffix policies are configured, a route with no literal host may
+	 * serve a protected host: it is taken as protected rather than passed unchecked.
+	 * @param host the host the connection was routed by, port and all; null when unknown
 	 */
-	public boolean protects(Router.Route route) {
-		return this.policy(route) != null;
+	public boolean protects(Router.Route route, @Nullable String host) {
+		if (route.listenPort() > 0) {
+			return false; // a tcp route's key cannot carry credentials (refused at
+							// startup)
+		}
+		if (this.policy(route, host) != null) {
+			return true;
+		}
+		return host == null && route.literalHost() == null && !this.suffixes.isEmpty();
 	}
 
 	/**
 	 * The policy of the route: the one configured for the literal host it announced, then
 	 * the one configured for its key (the host pattern the domain is spelled as, or the
-	 * literal domain); null when neither requires credentials.
+	 * literal domain), then the one configured for the most specific suffix of the host
+	 * the request was routed by; null when none requires credentials.
 	 */
-	private @Nullable Policy policy(Router.Route route) {
-		// a tcp route's host takes no part in routing; its key alone decides
-		String literalHost = route.listenPort() > 0 ? null : route.literalHost();
+	private @Nullable Policy policy(Router.Route route, @Nullable String host) {
+		// a tcp route carries no request whose credentials could be checked
+		if (route.listenPort() > 0) {
+			return null;
+		}
+		String literalHost = route.literalHost();
 		if (literalHost != null) {
 			Policy byHost = this.policies.get(normalize(literalHost));
 			if (byHost != null) {
 				return byHost;
 			}
 		}
-		return this.policies.get(route.routeKey());
+		Policy byKey = this.policies.get(route.routeKey());
+		if (byKey != null) {
+			return byKey;
+		}
+		if (host == null) {
+			return this.suffixPolicy(literalHost);
+		}
+		// as with an exact key, the literal host a host pattern route announced decides
+		// for its other hosts too
+		Policy suffixed = this.suffixPolicy(host);
+		return suffixed != null ? suffixed : this.suffixPolicy(literalHost);
 	}
 
 	/**
-	 * Whether the route key requires credentials.
+	 * The policy configured for the most specific suffix of the host; null when none.
+	 */
+	private @Nullable Policy suffixPolicy(@Nullable String host) {
+		if (host == null || this.suffixes.isEmpty()) {
+			return null;
+		}
+		String bare = bareHost(host.strip()).toLowerCase(Locale.ROOT);
+		for (SuffixPolicy suffix : this.suffixes) {
+			if (bare.length() > suffix.suffix().length() && bare.endsWith(suffix.suffix())) {
+				return suffix.policy();
+			}
+		}
+		return null;
+	}
+
+	/**
+	 * Whether the route key requires credentials: the key itself, else a suffix policy of
+	 * a key that is a literal host; a host pattern's hosts are unknown, so any suffix
+	 * policy counts as protecting it.
 	 * @param routeKey the route key: the domain or host pattern, {@code *} or empty for
 	 * the catch-all
 	 */
 	public boolean protects(String routeKey) {
-		return this.policies.containsKey(normalize(routeKey));
+		String key = normalize(routeKey);
+		if (this.policies.containsKey(key)) {
+			return true;
+		}
+		if (this.suffixes.isEmpty() || key.startsWith("tcp:")) {
+			return false;
+		}
+		return !isBareHost(key) || this.suffixPolicy(key) != null;
 	}
 
 	/**
 	 * The schemes the route accepts -- {@code basic}, {@code oidc}, {@code bearer}, its
-	 * API token header, {@code oidc-login} --; empty when it requires no credential.
+	 * API token header, {@code oidc-login} --; empty when it requires no credential. A
+	 * suffix policy is shown for a route key that is a literal host; a host pattern's
+	 * hosts are unknown here.
 	 * @param routeKey the route key: the domain or host pattern, {@code *} or empty for
 	 * the catch-all
 	 */
 	public List<String> schemes(String routeKey) {
-		Policy policy = this.policies.get(normalize(routeKey));
+		String key = normalize(routeKey);
+		Policy policy = this.policies.get(key);
+		if (policy == null && isBareHost(key)) {
+			policy = this.suffixPolicy(key);
+		}
 		return policy == null ? List.of() : policy.names();
 	}
 
@@ -572,6 +653,47 @@ public class RouteAuthenticator implements AutoCloseable {
 		return key == null || key.isBlank() ? "*" : key.strip();
 	}
 
+	/**
+	 * The suffix a {@code *.} key names, the dot included, lowercased:
+	 * {@code *.llm.example.com} to {@code .llm.example.com}.
+	 * @throws IllegalStateException for a key that names no well-formed host suffix
+	 */
+	private static String suffixOf(String key) {
+		String suffix = key.substring(1).toLowerCase(Locale.ROOT);
+		String host = suffix.substring(1);
+		boolean valid = !host.isEmpty() && !host.startsWith(".") && !host.endsWith(".") && !host.contains("..")
+				&& host.chars()
+					.allMatch(
+							c -> c == '.' || c == '-' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z'));
+		if (!valid) {
+			throw new IllegalStateException(
+					"sluice.route.auth.[" + key + "]: a suffix key must be *. followed by a host name");
+		}
+		return suffix;
+	}
+
+	/** The host without its port; an IPv6 literal's colons stay. */
+	private static String bareHost(String host) {
+		int separator = host.lastIndexOf(':');
+		boolean hasPort = separator > host.lastIndexOf(']');
+		return hasPort ? host.substring(0, separator) : host;
+	}
+
+	/** Whether the key is a literal host name, not a host pattern nor a tcp key. */
+	private static boolean isBareHost(String key) {
+		if (key.isEmpty()) {
+			return false;
+		}
+		for (int i = 0; i < key.length(); i++) {
+			char c = key.charAt(i);
+			if (!(c == '.' || c == '-' || c == '_' || (c >= '0' && c <= '9') || (c >= 'a' && c <= 'z')
+					|| (c >= 'A' && c <= 'Z'))) {
+				return false;
+			}
+		}
+		return true;
+	}
+
 	private Policy policy(String key, SluiceServerProperties.Route.Auth auth, byte[] sessionSecret) {
 		String property = "sluice.route.auth.[" + key + "]";
 		if (key.startsWith("tcp:")) {
@@ -613,6 +735,13 @@ public class RouteAuthenticator implements AutoCloseable {
 		catch (NoSuchAlgorithmException e) {
 			throw new IllegalStateException(e);
 		}
+	}
+
+	/**
+	 * The policy of a host suffix ({@code *.llm.example.com}), the dot before it
+	 * included.
+	 */
+	private record SuffixPolicy(String suffix, Policy policy) {
 	}
 
 	/**

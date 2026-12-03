@@ -172,7 +172,7 @@ class RouteAuthenticatorSignInTest {
 			.isInstanceOf(Verdict.Redirect.class);
 		RouteAuthenticator otherRoute = this.authenticator("other.local", this.signIn().build(), SECRET);
 		assertThat(otherRoute.verify(route("other.local"), request("GET", "/", "cookie", session),
-				new Origin(true, "other.local")))
+				new Origin(true, "other.local"), "other.local"))
 			.as("another route")
 			.isInstanceOf(Verdict.Unauthorized.class);
 		String altered = session.substring(0, session.length() - 2)
@@ -329,7 +329,7 @@ class RouteAuthenticatorSignInTest {
 
 	private static Verdict verify(RouteAuthenticator authenticator, RequestHeaders request, Origin origin)
 			throws Exception {
-		return authenticator.verifyAsync(route(ROUTE), request, origin).get(10, TimeUnit.SECONDS);
+		return authenticator.verifyAsync(route(ROUTE), request, origin, ROUTE).get(10, TimeUnit.SECONDS);
 	}
 
 	private static Verdict callback(RouteAuthenticator authenticator, String query, String... cookies)

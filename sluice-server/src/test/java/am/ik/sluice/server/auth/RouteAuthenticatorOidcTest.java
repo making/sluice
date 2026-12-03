@@ -429,7 +429,7 @@ class RouteAuthenticatorOidcTest {
 						return name.equals("authorization") ? List.of(authorization) : List.of();
 					}
 
-				}, Origin.UNKNOWN);
+				}, Origin.UNKNOWN, ROUTE);
 	}
 
 }

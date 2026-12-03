@@ -628,7 +628,7 @@ public class DataProxyServer implements SmartLifecycle, Drainable {
 			}
 			return true;
 		}
-		if (this.routeAuth.protects(route0)) {
+		if (this.routeAuth.protects(route0, conn.head().host())) {
 			// relayed verbatim, no request of it could be checked: refused rather than
 			// passed unchecked (a TLS passthrough connection gets no answer)
 			access.refused(route0, request, 401, "auth-unreadable");

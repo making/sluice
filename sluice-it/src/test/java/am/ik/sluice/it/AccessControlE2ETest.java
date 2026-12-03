@@ -132,6 +132,7 @@ class AccessControlE2ETest {
 		registry.add("sluice.route.auth.[forward.local].bearer[0]", () -> "{noop}forward-token");
 		registry.add("sluice.route.auth.[forward.local].forward-credentials", () -> "true");
 		registry.add("sluice.route.auth.[passthrough.local].bearer[0]", () -> "{noop}passthrough-token");
+		registry.add("sluice.route.auth.[*.suffix.local].bearer[0]", () -> "{noop}suffix-token");
 		MockOidcServer provider = new MockOidcServer("console-client");
 		oidcProvider = provider;
 		registry.add("sluice.route.auth.[oidc.local].oidc.issuer-uri", provider::issuer);
@@ -199,7 +200,8 @@ class AccessControlE2ETest {
 			.serverUrl("grpc://127.0.0.1:" + grpcPort)
 			.upstream(Upstream.builder().host("open.local").target(http).build())
 			.upstream(Upstream.builder().host("locked.local").target(http).allowedCidrs(List.of("10.0.0.0/8")).build());
-		for (String host : List.of("basic.local", "bearer.local", "token.local", "forward.local", "oidc.local")) {
+		for (String host : List.of("basic.local", "bearer.local", "token.local", "forward.local", "oidc.local",
+				"a.suffix.local", "b.suffix.local")) {
 			builder.upstream(Upstream.builder().host(host).target(http).build());
 		}
 		SluiceClientProperties properties = builder
@@ -383,6 +385,21 @@ class AccessControlE2ETest {
 			.anySatisfy(line -> assertThat(line).contains("route=" + scheme.host())
 				.contains("path=/later")
 				.endsWith("status=401 reason=auth-invalid userAgent=-"));
+	}
+
+	@Test
+	void aSuffixKeyProtectsEveryHostUnderItWhateverRouteServesIt() throws Exception {
+		this.startClient();
+
+		for (String host : List.of("a.suffix.local", "b.suffix.local")) {
+			assertThat(raw("GET / HTTP/1.1\r\nHost: " + host + "\r\nAccept: text/html\r\n\r\n")).as(host)
+				.startsWith("HTTP/1.1 401 Unauthorized\r\n")
+				.contains("\r\nWWW-Authenticate: Bearer realm=\"*.suffix.local\"\r\n");
+			Response passed = exchange("GET / HTTP/1.1\r\nHost: " + host
+					+ "\r\nAuthorization: Bearer suffix-token\r\nConnection: close\r\n\r\n");
+			assertThat(passed.statusLine).as(host).isEqualTo("HTTP/1.1 200 OK");
+			assertThat(passed.body).as(host).isEqualTo(HeaderEchoUpstream.GREETING);
+		}
 	}
 
 	@ParameterizedTest

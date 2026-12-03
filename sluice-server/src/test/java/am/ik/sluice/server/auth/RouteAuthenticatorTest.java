@@ -252,7 +252,7 @@ class RouteAuthenticatorTest {
 		};
 		assertThat(new RouteAuthenticator(properties(auth), failing, 2, RouteAuthenticator.CACHE_SIZE, this.now::get,
 				VIRTUAL, this.issuers())
-			.verify(route(ROUTE), headers("GET", "authorization", "Bearer sha-token"), Origin.UNKNOWN))
+			.verify(route(ROUTE), headers("GET", "authorization", "Bearer sha-token"), Origin.UNKNOWN, ROUTE))
 			.isInstanceOf(Verdict.Unauthorized.class);
 	}
 
@@ -264,9 +264,10 @@ class RouteAuthenticatorTest {
 			.build());
 
 		assertThat(verify(authenticator, "authorization", "Bearer token")).isEqualTo(Verdict.OPEN);
-		assertThat(authenticator.verify(route("other.local"), headers("GET"), Origin.UNKNOWN)).isEqualTo(Verdict.OPEN);
-		assertThat(authenticator.protects(route(ROUTE))).isTrue();
-		assertThat(authenticator.protects(route("other.local"))).isFalse();
+		assertThat(authenticator.verify(route("other.local"), headers("GET"), Origin.UNKNOWN, "other.local"))
+			.isEqualTo(Verdict.OPEN);
+		assertThat(authenticator.protects(route(ROUTE), ROUTE)).isTrue();
+		assertThat(authenticator.protects(route("other.local"), "other.local")).isFalse();
 		assertThat(authenticator.schemes(ROUTE)).containsExactly("bearer");
 	}
 
@@ -285,13 +286,94 @@ class RouteAuthenticatorTest {
 			.address("127.0.0.1:1")
 			.build();
 
-		assertThat(authenticator.protects(patterned)).isTrue();
-		assertThat(authenticator.verifyAsync(patterned, headers("GET"), Origin.UNKNOWN).get())
+		assertThat(authenticator.protects(patterned, "api.local")).isTrue();
+		assertThat(authenticator.verifyAsync(patterned, headers("GET"), Origin.UNKNOWN, "api.local").get())
 			.isInstanceOf(Verdict.Unauthorized.class);
-		assertThat(authenticator.verifyAsync(patterned, headers("GET", "authorization", "Bearer token"), Origin.UNKNOWN)
+		assertThat(authenticator
+			.verifyAsync(patterned, headers("GET", "authorization", "Bearer token"), Origin.UNKNOWN, "api.local")
 			.get()).isEqualTo(new Verdict.Pass(AUTHORIZATION));
 		// a pattern with no literal host stays keyed by the pattern source
-		assertThat(authenticator.protects(route("api\\.local"))).isFalse();
+		assertThat(authenticator.protects(route("api\\.local"), null)).isFalse();
+	}
+
+	/**
+	 * A {@code *.} key protects every host under the suffix, by the host the request was
+	 * routed by -- also on a host pattern route, whose key is its regex.
+	 */
+	@Test
+	void aSuffixKeyProtectsEveryHostUnderIt() throws Exception {
+		RouteAuthenticator authenticator = authenticator("*.llm.example.com",
+				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "token"))).build());
+
+		for (String host : List.of("a.llm.example.com", "a.b.llm.example.com", "A.LLM.EXAMPLE.COM:8443")) {
+			assertThat(authenticator.verify(route(host), headers("GET"), Origin.UNKNOWN, host)).as(host)
+				.isInstanceOf(Verdict.Unauthorized.class);
+			assertThat(authenticator.verify(route(host), headers("GET", "authorization", "Bearer token"),
+					Origin.UNKNOWN, host))
+				.as(host)
+				.isEqualTo(new Verdict.Pass(AUTHORIZATION));
+		}
+		for (String host : List.of("llm.example.com", "evil-llm.example.com", "a.llm.example.com.evil.com")) {
+			assertThat(authenticator.verify(route(host), headers("GET"), Origin.UNKNOWN, host)).as(host)
+				.isEqualTo(Verdict.OPEN);
+		}
+		Router.Route patterned = Router.Route.builder()
+			.clientId("c")
+			.domain(".*\\.llm\\.example\\.com")
+			.address("127.0.0.1:1")
+			.build();
+		assertThat(authenticator.verify(patterned, headers("GET"), Origin.UNKNOWN, "c.llm.example.com"))
+			.isInstanceOf(Verdict.Unauthorized.class);
+		assertThat(authenticator.protects(patterned, "c.llm.example.com")).isTrue();
+		assertThat(authenticator.protects(patterned, "other.example.com")).isFalse();
+	}
+
+	@Test
+	void anExactKeyBeatsASuffixAndTheLongestSuffixWins() {
+		RouteAuthenticator authenticator = authenticator(Map.of("a.llm.example.com",
+				SluiceServerProperties.Route.Auth.builder()
+					.basic(Map.of("alice", secret("noop", "wonderland")))
+					.build(),
+				"*.llm.example.com",
+				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "llm-token"))).build(),
+				"*.example.com",
+				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "broad-token"))).build()));
+
+		assertThat(authenticator.verify(route("a.llm.example.com"),
+				headers("GET", "authorization", basic("alice:wonderland")), Origin.UNKNOWN, "a.llm.example.com"))
+			.isInstanceOf(Verdict.Pass.class);
+		assertThat(authenticator.verify(route("a.llm.example.com"), headers("GET", "authorization", "Bearer llm-token"),
+				Origin.UNKNOWN, "a.llm.example.com"))
+			.as("the exact key alone decides")
+			.isInstanceOf(Verdict.Unauthorized.class);
+		assertThat(authenticator.verify(route("b.llm.example.com"), headers("GET", "authorization", "Bearer llm-token"),
+				Origin.UNKNOWN, "b.llm.example.com"))
+			.isInstanceOf(Verdict.Pass.class);
+		assertThat(authenticator.verify(route("b.other.example.com"),
+				headers("GET", "authorization", "Bearer broad-token"), Origin.UNKNOWN, "b.other.example.com"))
+			.isInstanceOf(Verdict.Pass.class);
+		assertThat(authenticator.verify(route("b.other.example.com"),
+				headers("GET", "authorization", "Bearer llm-token"), Origin.UNKNOWN, "b.other.example.com"))
+			.isInstanceOf(Verdict.Unauthorized.class);
+
+		assertThat(authenticator.schemes("a.llm.example.com")).containsExactly("basic");
+		assertThat(authenticator.schemes("b.llm.example.com")).containsExactly("bearer");
+		assertThat(authenticator.schemes("b.other.example.com")).containsExactly("bearer");
+	}
+
+	@Test
+	void aSuffixKeyLeavesTcpRoutesAndUnknownHostsAlone() {
+		RouteAuthenticator authenticator = authenticator("*.llm.example.com",
+				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "token"))).build());
+
+		assertThat(authenticator.protects("tcp:9000")).isFalse();
+		assertThat(authenticator.schemes("tcp:9000")).isEmpty();
+		assertThat(authenticator.protects("other.local")).isFalse();
+		assertThat(authenticator.schemes("other.local")).isEmpty();
+		// a host pattern's hosts are unknown: shown nowhere, refused unread
+		assertThat(authenticator.protects(".*\\.llm\\.example\\.com")).isTrue();
+		assertThat(authenticator.schemes(".*\\.llm\\.example\\.com")).isEmpty();
+		assertThat(authenticator.protects(route(".*\\.llm\\.example\\.com"), null)).isTrue();
 	}
 
 	@Test
@@ -300,11 +382,12 @@ class RouteAuthenticatorTest {
 			.bearer(List.of(secret("noop", "token")));
 		RequestHeaders preflight = headers("OPTIONS", "access-control-request-method", "POST");
 
-		assertThat(authenticator(auth.build()).verify(route(ROUTE), preflight, Origin.UNKNOWN))
+		assertThat(authenticator(auth.build()).verify(route(ROUTE), preflight, Origin.UNKNOWN, ROUTE))
 			.isInstanceOf(Verdict.Unauthorized.class);
 		RouteAuthenticator allowing = authenticator(auth.allowPreflight(true).build());
-		assertThat(allowing.verify(route(ROUTE), preflight, Origin.UNKNOWN)).isEqualTo(new Verdict.Pass(AUTHORIZATION));
-		assertThat(allowing.verify(route(ROUTE), headers("OPTIONS"), Origin.UNKNOWN))
+		assertThat(allowing.verify(route(ROUTE), preflight, Origin.UNKNOWN, ROUTE))
+			.isEqualTo(new Verdict.Pass(AUTHORIZATION));
+		assertThat(allowing.verify(route(ROUTE), headers("OPTIONS"), Origin.UNKNOWN, ROUTE))
 			.as("an OPTIONS that is no preflight")
 			.isInstanceOf(Verdict.Unauthorized.class);
 	}
@@ -343,6 +426,12 @@ class RouteAuthenticatorTest {
 		assertThatIllegalStateException()
 			.isThrownBy(() -> authenticator(SluiceServerProperties.Route.Auth.builder().build()))
 			.withMessage("sluice.route.auth.[api.local] configures no credential (basic, bearer, api-token or oidc)");
+		for (String key : List.of("*.", "*.llm..example.com", "*.llm.example.com:443")) {
+			assertThatIllegalStateException().as(key)
+				.isThrownBy(() -> authenticator(key,
+						SluiceServerProperties.Route.Auth.builder().bearer(List.of("{noop}token")).build()))
+				.withMessage("sluice.route.auth.[" + key + "]: a suffix key must be *. followed by a host name");
+		}
 		assertThatIllegalStateException()
 			.isThrownBy(() -> authenticator(
 					SluiceServerProperties.Route.Auth.builder().basic(Map.of("a:b", "{noop}secret")).build()))
@@ -378,6 +467,16 @@ class RouteAuthenticatorTest {
 		return new RouteAuthenticator(properties(auth), this.encoder, 2, 2, this.now::get, VIRTUAL, this.issuers());
 	}
 
+	private RouteAuthenticator authenticator(String key, SluiceServerProperties.Route.Auth auth) {
+		return authenticator(Map.of(key, auth));
+	}
+
+	private RouteAuthenticator authenticator(Map<String, SluiceServerProperties.Route.Auth> auth) {
+		return new RouteAuthenticator(SluiceServerProperties.builder()
+			.route(SluiceServerProperties.Route.builder().auth(auth).build())
+			.build(), this.encoder, 2, 2, this.now::get, VIRTUAL, this.issuers());
+	}
+
 	private OidcIssuers issuers() {
 		return new OidcIssuers(OidcIssuers.Timing.DEFAULT, Clock.systemUTC(), this.now::get, VIRTUAL,
 				RestClient.builder());
@@ -390,11 +489,11 @@ class RouteAuthenticatorTest {
 	}
 
 	private static Verdict verify(RouteAuthenticator authenticator, String... headers) {
-		return authenticator.verify(route(ROUTE), headers("GET", headers), Origin.UNKNOWN);
+		return authenticator.verify(route(ROUTE), headers("GET", headers), Origin.UNKNOWN, ROUTE);
 	}
 
 	private static CompletableFuture<Verdict> verifyAsync(RouteAuthenticator authenticator, String... headers) {
-		return authenticator.verifyAsync(route(ROUTE), headers("GET", headers), Origin.UNKNOWN);
+		return authenticator.verifyAsync(route(ROUTE), headers("GET", headers), Origin.UNKNOWN, ROUTE);
 	}
 
 	private static Router.Route route(String domain) {

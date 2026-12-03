@@ -258,9 +258,12 @@ curl -k --resolve demo.local:8000:127.0.0.1 https://demo.local:8000/index.html
 
 A route can require credentials on the data plane, configured on the server under its route
 key -- the key the console shows: the domain, the host pattern as written, `*` for the
-catch-all:
+catch-all -- or, with a key beginning `*.`, under a host suffix for every host under it:
 
 ```properties
+# every host under llm.example.com (not the apex), whatever route serves it
+sluice.route.auth.[*.llm.example.com].oidc.issuer-uri=https://idp.example.com/realms/main
+sluice.route.auth.[*.llm.example.com].oidc.audiences[0]=api://llm
 # HTTP Basic: user name = password
 sluice.route.auth.[admin.example.com].basic.alice={bcrypt}$2a$10$...
 # Authorization: Bearer <token>
@@ -311,6 +314,11 @@ docker run --rm --pull always --name sluice-server -p 8000:8000 -p 8001:8001 -p 
 - A route can require HTTP Basic, `Bearer` (a static token or an OIDC JWT) or an API token header.
   A request passes with any one credential of its route; otherwise it is answered
   `401` with a `WWW-Authenticate` challenge and never reaches the upstream.
+- A key beginning `*.` (`*.llm.example.com`) is a host suffix: it applies to every request whose
+  routed host ends with that suffix (port dropped, case-insensitive, one label before it at
+  least; the apex is not covered), whatever route -- literal host or `host-pattern` -- serves it.
+  The route's literal host and its exact route key come first; `*` alone stays the catch-all
+  route's key.
 - `Authorization` and the API token header are removed before relay unless `forward-credentials=true`.
 - Secrets carry the id of their encoder (`{bcrypt}`, `{pbkdf2}`, `{noop}`, `{sha256}`). Use `sha256`
   for high-entropy tokens; bcrypt and pbkdf2 are slow by design.
@@ -338,7 +346,7 @@ sluice.route.session-secret=${SLUICE_SESSION_SECRET}
 ```
 
 - Register `https://<host>/.sluice/oauth2/callback` as a redirect URI of the client, one per host
-  the route serves (a host pattern route: each host), and `https://<host>/` as its post-logout
+  the route serves (a host pattern or suffix key: each host), and `https://<host>/` as its post-logout
   redirect URI. `<host>` is the host the browser addresses, with its port when not 443 (e.g.
   `https://app.example.com:8443/.sluice/oauth2/callback`); the path is fixed.
 - A browser's navigation (`GET` / `HEAD` accepting `text/html`, no XHR or `fetch`) without a

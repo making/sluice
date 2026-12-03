@@ -693,7 +693,7 @@ final class ReroutingRelay {
 			Router.Route route = pick.route();
 			Origin origin = this.forwarding.origin(ConnectionHeadParser.http1Headers(head),
 					ConnectionHeadParser.http1HostOf(head));
-			Verdict verdict = this.routeAuth.verify(route, ConnectionHeadParser.http1Headers(head), origin);
+			Verdict verdict = this.routeAuth.verify(route, ConnectionHeadParser.http1Headers(head), origin, host);
 			if (!(verdict instanceof Verdict.Pass pass)) {
 				this.access.refused(route, ConnectionHeadParser.http1RequestOf(head), verdict);
 				this.refusal = this.errorResponse.refusal(ConnectionHeadParser.Head.http1(head, host), verdict);
@@ -721,7 +721,7 @@ final class ReroutingRelay {
 						}
 						pick = resolved.pick();
 						route = pick.route();
-						verdict = this.routeAuth.verify(route, ConnectionHeadParser.http1Headers(head), origin);
+						verdict = this.routeAuth.verify(route, ConnectionHeadParser.http1Headers(head), origin, host);
 						if (!(verdict instanceof Verdict.Pass passed)) {
 							this.access.refused(route, ConnectionHeadParser.http1RequestOf(head), verdict);
 							this.refusal = this.errorResponse.refusal(ConnectionHeadParser.Head.http1(head, host),
