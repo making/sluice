@@ -263,7 +263,8 @@ catch-all -- or, with a key beginning `*.`, under a host suffix for every host u
 ```properties
 # every host under llm.example.com (not the apex), whatever route serves it
 sluice.route.auth.[*.llm.example.com].oidc.issuer-uri=https://idp.example.com/realms/main
-sluice.route.auth.[*.llm.example.com].oidc.audiences[0]=api://llm
+# the audience of the host the request was routed by (foo.llm.example.com)
+sluice.route.auth.[*.llm.example.com].oidc.audiences[0]={host}
 # HTTP Basic: user name = password
 sluice.route.auth.[admin.example.com].basic.alice={bcrypt}$2a$10$...
 # Authorization: Bearer <token>
@@ -302,7 +303,7 @@ docker run --rm --pull always --name sluice-server -p 8000:8000 -p 8001:8001 -p 
 | `allow-preflight` | `false` | let a CORS preflight (`OPTIONS` with `Access-Control-Request-Method`) pass without credentials: browsers send none on it |
 | `enabled` | `true` | whether the entry requires credentials; `false` exempts its key instead (also from a broader suffix) and names none |
 | `oidc.issuer-uri` | - | the OpenID Provider whose access tokens are accepted as `Authorization: Bearer <JWT>`; its keys are found through `<issuer-uri>/.well-known/openid-configuration`, and a token's `iss` must equal it |
-| `oidc.audiences[n]` | - (required without `oidc.client-id`) | a token's `aud` must hold one of them; none = no access token accepted (a route signing browsers in only) |
+| `oidc.audiences[n]` | - (required without `oidc.client-id`) | a token's `aud` must hold one of them; `{host}` names the host the request was routed by (port dropped, lowercased), so one suffix policy checks each host's own audience; none = no access token accepted (a route signing browsers in only) |
 | `oidc.jws-algorithms[n]` | `RS256` | signature algorithms accepted, of access tokens and ID tokens: `RS256/384/512`, `ES256/384/512`, `PS256/384/512` |
 | `oidc.claims.<claim>[n]` | - | further claims a token, or a signed-in user's ID token, must carry: one of the values, `*` matching any run of characters (e.g. `oidc.claims.email[0]=*@example.com`); a list claim (`groups`) must hold one of them |
 | `oidc.clock-skew` | `60s` | leeway of `exp` / `nbf` |

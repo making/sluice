@@ -31,7 +31,10 @@ credential cache, the browser sign-in and the refusal logs.
   A request carrying a credential header of the route twice is refused whatever the values.
 - OIDC tokens (resource-server style, for API and machine clients): a signed JWT passes when its
   signature verifies against the provider's keys with an allowed algorithm, it carries `exp`,
-  `exp` / `nbf` hold within `clock-skew`, and `iss`, `aud` and the `claims` match. Unsigned
+  `exp` / `nbf` hold within `clock-skew`, and `iss`, `aud` and the `claims` match. An audience may
+  name `{host}`, replaced by the host the request was routed by (port dropped, lowercased): a
+  suffix policy then requires the token of the host it was presented to, and a match is remembered
+  per host. Unsigned
   (`alg=none`) and HMAC tokens are refused. With static `bearer` tokens on the same route, a
   token in JWS compact form (three base64url parts joined by two dots) goes to OIDC, any other
   to the static tokens: a static token must not have that form.

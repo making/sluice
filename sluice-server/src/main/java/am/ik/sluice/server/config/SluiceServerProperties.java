@@ -1062,8 +1062,10 @@ public record SluiceServerProperties(Set<String> token, @Nullable String tokenFi
 			 * @param issuerUri the issuer: its discovery document is
 			 * {@code <issuer-uri>/.well-known/openid-configuration}, and a token's
 			 * {@code iss} must equal it
-			 * @param audiences a token's {@code aud} must hold one of them; empty = no
-			 * access token accepted (a route signing browsers in only)
+			 * @param audiences a token's {@code aud} must hold one of them;
+			 * {@code {host}} names the host the request was routed by (port dropped,
+			 * lowercased); empty = no access token accepted (a route signing browsers in
+			 * only)
 			 * @param jwsAlgorithms the signature algorithms accepted (RS, ES, PS), of the
 			 * access tokens and of the browser sign-in's ID tokens
 			 * @param claims further claims a token, or a signed-in user's ID token, must

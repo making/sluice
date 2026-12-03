@@ -342,7 +342,7 @@ public class RouteAuthenticator implements AutoCloseable {
 				return CompletableFuture.completedFuture(policy.unauthorized("invalid"));
 			}
 			if (values.size() == 1) {
-				presented.add(policy.credential(header, values.get(0)));
+				presented.add(policy.credential(header, values.get(0), host));
 			}
 		}
 		if (presented.isEmpty()) {
@@ -728,7 +728,7 @@ public class RouteAuthenticator implements AutoCloseable {
 	}
 
 	/** The host without its port; an IPv6 literal's colons stay. */
-	private static String bareHost(String host) {
+	static String bareHost(String host) {
 		int separator = host.lastIndexOf(':');
 		boolean hasPort = separator > host.lastIndexOf(']');
 		return hasPort ? host.substring(0, separator) : host;
@@ -903,7 +903,7 @@ public class RouteAuthenticator implements AutoCloseable {
 		 * scheme's {@link CredentialScheme.Credential#NONE}, and a scheme-less NONE when
 		 * the route has no such scheme.
 		 */
-		Presented credential(String header, String value) {
+		Presented credential(String header, String value, @Nullable String host) {
 			String trimmed = value.strip();
 			int space = trimmed.indexOf(' ');
 			String token = (space < 0 ? trimmed : trimmed.substring(0, space)).toLowerCase(Locale.ROOT);
@@ -924,7 +924,7 @@ public class RouteAuthenticator implements AutoCloseable {
 					continue;
 				}
 				if (scheme.takes(credential)) {
-					return new Presented(scheme.name(), scheme.credential(credential));
+					return new Presented(scheme.name(), scheme.credential(credential, host));
 				}
 				if (none.scheme().isEmpty()) {
 					none = new Presented(scheme.name(), CredentialScheme.Credential.NONE);

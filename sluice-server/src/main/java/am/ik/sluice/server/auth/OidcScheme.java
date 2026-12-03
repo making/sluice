@@ -10,6 +10,7 @@ import java.util.ArrayList;
 import java.util.Collection;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.concurrent.ExecutionException;
@@ -41,16 +42,23 @@ import am.ik.sluice.server.config.SluiceServerProperties;
  * provider (resource-server style): a token in JWS compact form is decoded by
  * {@link NimbusJwtDecoder} against the issuer's keys in memory ({@link IssuerKeys}), with
  * the signature algorithms allowed, and validated -- {@code exp} (required) and
- * {@code nbf} within the clock skew, {@code iss}, {@code aud}, the claims required. It
- * shares {@code bearer} with {@link BearerScheme}: it {@link #takes} the tokens in JWS
- * compact form, the static tokens the rest. A match is remembered until the token's
- * {@code exp} at most. A token naming a key not loaded, or of an issuer whose keys have
- * not loaded, is checked off the caller after a refresh of the keys, when one may run
- * ({@link IssuerKeys#mayRefresh}); with no keys loaded it is
- * {@link CredentialScheme.Check.Unavailable unavailable}. A refused token is answered
- * {@code error="invalid_token"}.
+ * {@code nbf} within the clock skew, {@code iss}, {@code aud}, the claims required. An
+ * audience may name {@link #HOST}, the host the request was routed by: it is resolved per
+ * check then, and the match is remembered per host. It shares {@code bearer} with
+ * {@link BearerScheme}: it {@link #takes} the tokens in JWS compact form, the static
+ * tokens the rest. A match is remembered until the token's {@code exp} at most. A token
+ * naming a key not loaded, or of an issuer whose keys have not loaded, is checked off the
+ * caller after a refresh of the keys, when one may run ({@link IssuerKeys#mayRefresh});
+ * with no keys loaded it is {@link CredentialScheme.Check.Unavailable unavailable}. A
+ * refused token is answered {@code error="invalid_token"}.
  */
 final class OidcScheme implements CredentialScheme {
+
+	/**
+	 * The placeholder of an audience that follows the host the request was routed by:
+	 * {@code {host}} is replaced by that host, its port dropped and lowercased.
+	 */
+	static final String HOST = "{host}";
 
 	private final IssuerKeys keys;
 
@@ -61,11 +69,20 @@ final class OidcScheme implements CredentialScheme {
 	/** How long a check waits for the refresh of the keys. */
 	private final Duration refreshWait;
 
-	private OidcScheme(IssuerKeys keys, NimbusJwtDecoder decoder, Clock clock, Duration refreshWait) {
+	/** The audiences accepted as configured, {@link #HOST} left in those naming it. */
+	private final List<String> audiences;
+
+	/** Whether an accepted audience names the host: the audience check follows it. */
+	private final boolean hostAudience;
+
+	private OidcScheme(IssuerKeys keys, NimbusJwtDecoder decoder, Clock clock, Duration refreshWait,
+			List<String> audiences, boolean hostAudience) {
 		this.keys = keys;
 		this.decoder = decoder;
 		this.clock = clock;
 		this.refreshWait = refreshWait;
+		this.audiences = audiences;
+		this.hostAudience = hostAudience;
 	}
 
 	/**
@@ -101,12 +118,22 @@ final class OidcScheme implements CredentialScheme {
 		if (oidc.audiences().isEmpty()) {
 			return null;
 		}
+		List<String> audiences = List.copyOf(oidc.audiences());
+		for (String audience : audiences) {
+			String rest = audience.replace(HOST, "");
+			if (rest.indexOf('{') >= 0 || rest.indexOf('}') >= 0) {
+				throw new IllegalStateException(
+						prefix + ".audiences: " + audience + " names a placeholder besides " + HOST);
+			}
+		}
+		boolean hostAudience = audiences.stream().anyMatch(audience -> audience.contains(HOST));
 		IssuerKeys keys = issuers.keys(issuer);
 		NimbusJwtDecoder decoder = NimbusJwtDecoder.withJwkSource(keys)
 			.jwsAlgorithms(allowed -> allowed.addAll(algorithms))
 			.build();
-		decoder.setJwtValidator(validator(issuer, oidc, issuers.clock()));
-		return new OidcScheme(keys, decoder, issuers.clock(), issuers.timing().fetchTimeout().multipliedBy(2));
+		decoder.setJwtValidator(validator(issuer, oidc, issuers.clock(), hostAudience));
+		return new OidcScheme(keys, decoder, issuers.clock(), issuers.timing().fetchTimeout().multipliedBy(2),
+				audiences, hostAudience);
 	}
 
 	/**
@@ -127,13 +154,16 @@ final class OidcScheme implements CredentialScheme {
 	}
 
 	private static OAuth2TokenValidator<Jwt> validator(String issuer, SluiceServerProperties.Route.Auth.Oidc oidc,
-			Clock clock) {
+			Clock clock, boolean hostAudience) {
 		List<OAuth2TokenValidator<Jwt>> validators = new ArrayList<>();
 		validators.add(timestamps(oidc, clock));
 		validators.add(new JwtIssuerValidator(issuer));
-		List<String> audiences = List.copyOf(oidc.audiences());
-		validators.add(new JwtClaimValidator<Collection<String>>(JwtClaimNames.AUD,
-				aud -> aud.stream().anyMatch(audiences::contains)));
+		if (!hostAudience) {
+			// an audience naming the host is checked once the token is decoded
+			List<String> audiences = List.copyOf(oidc.audiences());
+			validators.add(new JwtClaimValidator<Collection<String>>(JwtClaimNames.AUD,
+					aud -> aud.stream().anyMatch(audiences::contains)));
+		}
 		for (Map.Entry<String, List<String>> claim : oidc.claims().entrySet()) {
 			List<String> accepted = List.copyOf(claim.getValue());
 			validators.add(new JwtClaimValidator<Object>(claim.getKey(), value -> holds(value, accepted)));
@@ -243,6 +273,11 @@ final class OidcScheme implements CredentialScheme {
 
 	@Override
 	public Credential credential(String value) {
+		return credential(value, null);
+	}
+
+	@Override
+	public Credential credential(String value, @Nullable String host) {
 		if (!takes(value)) {
 			return Credential.NONE;
 		}
@@ -256,7 +291,7 @@ final class OidcScheme implements CredentialScheme {
 			// no JWS header (alg none among them): the decoder refuses it, naming why
 			refresh = false;
 		}
-		return new JwtCredential(value, refresh);
+		return new JwtCredential(value, refresh, host);
 	}
 
 	/** A token in JWS compact form. */
@@ -270,14 +305,25 @@ final class OidcScheme implements CredentialScheme {
 		 */
 		private final boolean refresh;
 
-		private JwtCredential(String token, boolean refresh) {
+		/** The host the request was routed by; the audience check follows it. */
+		private final @Nullable String host;
+
+		private JwtCredential(String token, boolean refresh, @Nullable String host) {
 			this.token = token;
 			this.refresh = refresh;
+			this.host = host;
 		}
 
+		/**
+		 * The token, and the routed host when the audience follows it: a match is
+		 * remembered per host then.
+		 */
 		@Override
 		public String id() {
-			return this.token;
+			if (this.host == null || !OidcScheme.this.hostAudience) {
+				return this.token;
+			}
+			return this.token + '\n' + normalHost(this.host);
 		}
 
 		@Override
@@ -287,12 +333,12 @@ final class OidcScheme implements CredentialScheme {
 
 		@Override
 		public Check check() {
-			return OidcScheme.this.check(this.token, this.refresh);
+			return OidcScheme.this.check(this.token, this.refresh, this.host);
 		}
 
 	}
 
-	private Check check(String token, boolean refresh) {
+	private Check check(String token, boolean refresh, @Nullable String host) {
 		if (refresh) {
 			try {
 				this.keys.refresh().get(this.refreshWait.toNanos(), TimeUnit.NANOSECONDS);
@@ -319,8 +365,34 @@ final class OidcScheme implements CredentialScheme {
 		catch (JwtException e) {
 			return new Check.Mismatch(String.valueOf(e.getMessage()));
 		}
+		if (this.hostAudience && !this.acceptsAudience(jwt, host)) {
+			return new Check.Mismatch("The aud claim is not valid");
+		}
 		Instant expiresAt = jwt.getExpiresAt();
 		return new Check.Match(expiresAt == null ? Duration.ZERO : Duration.between(this.clock.instant(), expiresAt));
+	}
+
+	/**
+	 * Whether the token's {@code aud} holds one of the configured audiences, those naming
+	 * the host resolved to the host the request was routed by.
+	 */
+	private boolean acceptsAudience(Jwt jwt, @Nullable String host) {
+		List<String> expected = this.expected(host);
+		Collection<String> claimed = jwt.getAudience();
+		return claimed != null && claimed.stream().anyMatch(expected::contains);
+	}
+
+	private List<String> expected(@Nullable String host) {
+		if (!this.hostAudience) {
+			return this.audiences;
+		}
+		String bare = host == null ? "" : normalHost(host);
+		return this.audiences.stream().map(audience -> audience.replace(HOST, bare)).toList();
+	}
+
+	/** The routed host an audience names: port dropped, lowercased. */
+	private static String normalHost(String host) {
+		return RouteAuthenticator.bareHost(host.strip()).toLowerCase(Locale.ROOT);
 	}
 
 }

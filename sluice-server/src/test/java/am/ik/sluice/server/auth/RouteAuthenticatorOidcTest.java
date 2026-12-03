@@ -324,6 +324,40 @@ class RouteAuthenticatorOidcTest {
 			.isInstanceOf(Verdict.Pass.class);
 	}
 
+	/**
+	 * An audience naming {@code {host}} follows the host the request was routed by: a
+	 * token for one host does not pass another, even under one suffix policy (the match
+	 * is remembered per host), and the port and case of the host do not matter.
+	 */
+	@Test
+	void anAudienceNamingTheHostFollowsTheHostTheRequestWasRoutedBy() {
+		RouteAuthenticator authenticator = this.authenticator(SluiceServerProperties.builder()
+			.route(SluiceServerProperties.Route.builder()
+				.auth(Map.of("*.llm.example.com",
+						SluiceServerProperties.Route.Auth.builder()
+							.oidc(this.oidc().audiences(List.of("api://fixed", OidcScheme.HOST)).build())
+							.build()))
+				.build())
+			.build(), TIMING);
+		Instant at = this.clock.instant();
+		String fixed = this.issuer.token(at, claims -> claims.audience("api://fixed"));
+		String forFoo = this.issuer.token(at, claims -> claims.audience("foo.llm.example.com"));
+		String forBar = this.issuer.token(at, claims -> claims.audience("bar.llm.example.com"));
+		Router.Route foo = route("foo.llm.example.com");
+		Router.Route bar = route("bar.llm.example.com");
+
+		assertThat(verify(authenticator, foo, "foo.llm.example.com", forFoo)).isInstanceOf(Verdict.Pass.class);
+		assertThat(verify(authenticator, bar, "bar.llm.example.com", forFoo)).as("remembered for foo only")
+			.isInstanceOf(Verdict.Unauthorized.class);
+		assertThat(verify(authenticator, bar, "bar.llm.example.com", forBar)).isInstanceOf(Verdict.Pass.class);
+		assertThat(verify(authenticator, foo, "FOO.LLM.EXAMPLE.COM:8443", forFoo)).as("port dropped, lowercased")
+			.isInstanceOf(Verdict.Pass.class);
+		assertThat(verify(authenticator, foo, "foo.llm.example.com", forBar)).isInstanceOf(Verdict.Unauthorized.class);
+		assertThat(verify(authenticator, foo, "foo.llm.example.com", fixed)).as("a configured audience passes anywhere")
+			.isInstanceOf(Verdict.Pass.class);
+		assertThat(verify(authenticator, bar, "bar.llm.example.com", fixed)).isInstanceOf(Verdict.Pass.class);
+	}
+
 	@Test
 	void anOidcProviderMisconfiguredFailsTheStart() {
 		Map<SluiceServerProperties.Route.Auth.Oidc, String> misconfigured = new LinkedHashMap<>();
@@ -332,6 +366,8 @@ class RouteAuthenticatorOidcTest {
 		misconfigured.put(this.oidc().issuerUri("https://idp.example?x=1").build(),
 				"issuer-uri is no absolute http(s) URI");
 		misconfigured.put(this.oidc().audiences(List.of()).build(), "audiences names no audience, or a blank one");
+		misconfigured.put(this.oidc().audiences(List.of("{issuer}")).build(),
+				"audiences: {issuer} names a placeholder besides {host}");
 		misconfigured.put(this.oidc().jwsAlgorithms(List.of("RS256", "HS256")).build(),
 				"jws-algorithms: HS256 is none of RS256, RS384, RS512, ES256, ES384, ES512, PS256, PS384, PS512");
 		misconfigured.put(this.oidc().claims(Map.of("groups", List.of())).build(),
@@ -407,6 +443,32 @@ class RouteAuthenticatorOidcTest {
 
 	private static Verdict verify(RouteAuthenticator authenticator, String... authorization) {
 		return verifyAsync(authenticator, authorization).join();
+	}
+
+	private static Verdict verify(RouteAuthenticator authenticator, Router.Route route, String host, String token) {
+		RequestHeaders headers = new RequestHeaders() {
+
+			@Override
+			public String method() {
+				return "GET";
+			}
+
+			@Override
+			public String target() {
+				return "/";
+			}
+
+			@Override
+			public List<String> values(String name) {
+				return name.equals("authorization") ? List.of("Bearer " + token) : List.of();
+			}
+
+		};
+		return authenticator.verifyAsync(route, headers, Origin.UNKNOWN, host).join();
+	}
+
+	private static Router.Route route(String domain) {
+		return Router.Route.builder().clientId("c").domain(domain).address("127.0.0.1:1").build();
 	}
 
 	private static CompletableFuture<Verdict> verifyAsync(RouteAuthenticator authenticator, String... authorization) {

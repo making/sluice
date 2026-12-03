@@ -57,6 +57,17 @@ interface CredentialScheme {
 	 */
 	Credential credential(String value);
 
+	/**
+	 * The credential of a presented value whose check may follow the host the request was
+	 * routed by (an OIDC audience naming it); the schemes that need no host take
+	 * {@link #credential(String)}.
+	 * @param host the host the request was routed by, port and all; null when it carried
+	 * none
+	 */
+	default Credential credential(String value, @Nullable String host) {
+		return credential(value);
+	}
+
 	/** A credential a request presented, ready to be checked. */
 	interface Credential {
 
