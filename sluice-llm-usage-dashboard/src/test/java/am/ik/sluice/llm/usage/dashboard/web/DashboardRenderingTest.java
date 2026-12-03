@@ -201,12 +201,12 @@ class DashboardRenderingTest {
 		model.put("hourlyQuery", "mode=hourly&hours=6");
 		String html = render("dashboard/routes", model);
 
-		// the ledger's columns, not an overview's readings and outcomes; the window's
-		// last activity gives way to the two duration columns
+		// the ledger's columns, not an overview's readings and outcomes
 		assertThat(html).contains("Routes").contains("r1").contains("r2");
-		assertThat(html).contains("Error rate").contains("Share").doesNotContain("Last activity");
-		// the hourly lists read the detail region, so they carry the mean and the rate
-		assertThat(html).contains("Latency").contains("Output/s").contains("10.8 s").contains("0.3/s");
+		assertThat(html).contains("Error rate").contains("Share").contains("Last activity");
+		// the hourly lists read the detail region, so they carry the mean, and the rate
+		// rides in the output cell rather than costing a column
+		assertThat(html).contains("Latency").contains("10.8 s").contains("(0.3/s)");
 		assertThat(html).contains("href=\"/routes?route&#x3D;r1&amp;mode&#x3D;hourly&amp;hours&#x3D;6\"");
 		assertThat(html).doesNotContain("Outcomes").doesNotContain("reading--hero");
 

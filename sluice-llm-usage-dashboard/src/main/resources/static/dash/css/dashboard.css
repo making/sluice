@@ -46,6 +46,7 @@
 	--step-3: 2.6rem;
 
 	--gutter: clamp(16px, 3.2vw, 44px);
+	--page-width: 1440px;
 	color-scheme: light;
 }
 
@@ -149,7 +150,7 @@ a:focus-visible {
 }
 
 .cluster-status {
-	max-width: 1120px;
+	max-width: var(--page-width);
 	margin: 0 auto;
 	padding: 0.3rem var(--gutter) 0;
 }
@@ -211,7 +212,7 @@ a:focus-visible {
 	flex-wrap: wrap;
 	align-items: baseline;
 	gap: 0.5rem 2rem;
-	max-width: 1120px;
+	max-width: var(--page-width);
 	margin: 0 auto;
 	padding: 1.4rem var(--gutter) 0.9rem;
 	border-bottom: 1px solid var(--rule-strong);
@@ -312,7 +313,7 @@ a:focus-visible {
 	flex-wrap: wrap;
 	align-items: center;
 	gap: 0.6rem 1.4rem;
-	max-width: 1120px;
+	max-width: var(--page-width);
 	margin: 0 auto;
 	padding: 0.7rem var(--gutter);
 	border-bottom: 1px solid var(--rule);
@@ -393,7 +394,7 @@ button:hover {
 
 .main {
 	position: relative;
-	max-width: 1120px;
+	max-width: var(--page-width);
 	margin: 0 auto;
 	padding: 1.4rem var(--gutter) 2rem;
 }
@@ -785,16 +786,21 @@ a.chart-legend__item.is-current {
 
 /* the hourly lists carry two columns more: tighten the grid and let a header wrap */
 .ledger--hourly {
-	font-size: 0.78rem;
+	font-size: 0.8rem;
 }
 
 .ledger--hourly th,
 .ledger--hourly td {
-	padding: 0.38rem 0.42rem;
+	padding: 0.4rem 0.5rem;
 }
 
 .ledger--hourly thead th {
 	white-space: normal;
+}
+
+.cell-note {
+	color: var(--ink-soft);
+	font-size: 0.68rem;
 }
 
 .ledger tbody tr:hover {
@@ -842,7 +848,7 @@ a.chart-legend__item.is-current {
 }
 
 .foot {
-	max-width: 1120px;
+	max-width: var(--page-width);
 	margin: 0 auto;
 	padding: 1rem var(--gutter) 2rem;
 	border-top: 1px solid var(--rule);
