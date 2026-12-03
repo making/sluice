@@ -60,6 +60,9 @@ public final class LlmUsageFilter implements UpstreamFilter {
 
 	private final String route;
 
+	/** The pattern the route's key is; empty when the route is not one. */
+	private final String hostPattern;
+
 	private final MeterRegistry meters;
 
 	private final boolean includeUsage;
@@ -79,6 +82,7 @@ public final class LlmUsageFilter implements UpstreamFilter {
 
 	LlmUsageFilter(UpstreamFilterFactory.Context context, LlmUsageSink sink, String clientId) {
 		this.route = context.route();
+		this.hostPattern = context.hostPattern();
 		this.meters = context.meters();
 		this.budget = context.budget();
 		this.sink = sink;
@@ -177,6 +181,8 @@ public final class LlmUsageFilter implements UpstreamFilter {
 
 		private final String path;
 
+		private final @Nullable String host;
+
 		private final String requestId;
 
 		/** A record was made: the exchange is counted once. */
@@ -189,7 +195,23 @@ public final class LlmUsageFilter implements UpstreamFilter {
 		UsageExchange(LlmApi api, Request request, Headers headers) {
 			this.api = api;
 			this.path = request.path();
+			this.host = host(headers, request.host());
 			this.requestId = LlmUsageFilter.this.recording ? requestId(headers) : "";
+		}
+
+		/**
+		 * The host the request named: the server's {@code X-Forwarded-Host} (what the
+		 * client sent, kept although {@code rewrite-host} replaced the Host), else the
+		 * Host itself.
+		 */
+		private static @Nullable String host(Headers headers, @Nullable String host) {
+			List<String> forwarded = headers.values("x-forwarded-host");
+			if (!forwarded.isEmpty() && !forwarded.get(0).isBlank()) {
+				String value = forwarded.get(0);
+				int comma = value.indexOf(',');
+				return (comma < 0 ? value : value.substring(0, comma)).trim();
+			}
+			return host;
 		}
 
 		/** One record of this exchange, unless one was made already. */
@@ -201,10 +223,23 @@ public final class LlmUsageFilter implements UpstreamFilter {
 			}
 			this.settled = true;
 			long ended = System.currentTimeMillis();
-			LlmUsageFilter.this.sink.record(new LlmUsageRecord(LlmUsageFilter.this.clientId, this.requestId,
-					this.startedAt, ended, ended - this.startedAt, LlmUsageFilter.this.route, this.api.tag,
-					model == null ? "" : model, stream, outcome, status, this.path, value(input), value(output),
-					value(cacheRead), value(cacheCreation), ""));
+			LlmUsageFilter.this.sink
+				.record(new LlmUsageRecord(LlmUsageFilter.this.clientId, this.requestId, this.startedAt, ended,
+						ended - this.startedAt, route(), this.api.tag, model == null ? "" : model, stream, outcome,
+						status, this.path, value(input), value(output), value(cacheRead), value(cacheCreation), ""));
+		}
+
+		/**
+		 * Who the record is for: a pattern route names the host the request carried, as
+		 * one pattern serves many, and the counters keep the pattern.
+		 */
+		private String route() {
+			if (LlmUsageFilter.this.hostPattern.isEmpty() || this.host == null || this.host.isBlank()) {
+				return LlmUsageFilter.this.route;
+			}
+			// the port the server matched without
+			int portSeparator = this.host.lastIndexOf(':');
+			return portSeparator > this.host.lastIndexOf(']') ? this.host.substring(0, portSeparator) : this.host;
 		}
 
 		private static long value(@Nullable Long value) {

@@ -29,11 +29,15 @@ public interface UpstreamFilterFactory {
 	 * What a filter is made for.
 	 *
 	 * @param route the route's key
+	 * @param hostPattern the pattern the route's key is, when the route is matched by a
+	 * {@code host-pattern}; empty when it is a host, a tcp route or the catch-all. One
+	 * pattern serves every host it matches, so a filter naming a consumer takes the
+	 * request's host instead
 	 * @param settings the settings of this use, over the defaults of the filter's name
 	 * @param meters where the filter counts
 	 * @param budget what bytes it holds past a connection's allowance charge
 	 */
-	record Context(String route, FilterConfig settings, MeterRegistry meters, TunnelBudget budget) {
+	record Context(String route, String hostPattern, FilterConfig settings, MeterRegistry meters, TunnelBudget budget) {
 
 		public static Builder builder() {
 			return new Builder();
@@ -42,6 +46,8 @@ public interface UpstreamFilterFactory {
 		public static final class Builder {
 
 			private @Nullable String route;
+
+			private String hostPattern = "";
 
 			private @Nullable FilterConfig settings;
 
@@ -54,6 +60,11 @@ public interface UpstreamFilterFactory {
 
 			public Builder route(String route) {
 				this.route = route;
+				return this;
+			}
+
+			public Builder hostPattern(String hostPattern) {
+				this.hostPattern = hostPattern;
 				return this;
 			}
 
@@ -74,6 +85,7 @@ public interface UpstreamFilterFactory {
 
 			public Context build() {
 				return new Context(Objects.requireNonNull(this.route, "route is required"),
+						Objects.requireNonNull(this.hostPattern, "hostPattern is required"),
 						Objects.requireNonNull(this.settings, "settings is required"),
 						Objects.requireNonNull(this.meters, "meters is required"),
 						Objects.requireNonNull(this.budget, "budget is required"));

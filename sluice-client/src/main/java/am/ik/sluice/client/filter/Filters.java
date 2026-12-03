@@ -147,11 +147,20 @@ public final class Filters {
 	 * @throws IllegalArgumentException when one of them is unknown or invalid
 	 */
 	public UpstreamFilter forRoute(String route, List<FilterConfig> uses) {
+		return forRoute(route, "", uses);
+	}
+
+	/**
+	 * The filter of a route using these filters, in request order.
+	 * @param hostPattern the pattern the route's key is, or empty when it is not one
+	 * @throws IllegalArgumentException when one of them is unknown or invalid
+	 */
+	public UpstreamFilter forRoute(String route, String hostPattern, List<FilterConfig> uses) {
 		int plugins = 0;
 		for (FilterConfig use : uses) {
 			plugins += settings(use).plugin().isEmpty() ? 0 : 1;
 		}
-		UpstreamFilter chain = chain(route, uses);
+		UpstreamFilter chain = chain(route, hostPattern, uses);
 		this.mostPlugins = Math.max(this.mostPlugins, plugins);
 		return chain;
 	}
@@ -162,16 +171,16 @@ public final class Filters {
 	}
 
 	/** The filters in request order; one coding the responses wraps those after it. */
-	private UpstreamFilter chain(String route, List<FilterConfig> uses) {
+	private UpstreamFilter chain(String route, String hostPattern, List<FilterConfig> uses) {
 		List<FilterChain.Link> links = new ArrayList<>(uses.size());
 		for (int i = 0; i < uses.size(); i++) {
 			FilterConfig use = uses.get(i);
 			String name = use.name();
 			FilterConfig settings = settings(use);
 			FilterFailures failures = new FilterFailures(this.meters, route, name);
-			UpstreamFilter filter = create(route, name, settings, failures);
+			UpstreamFilter filter = create(route, hostPattern, name, settings, failures);
 			if (filter instanceof CompressionFilter compression) {
-				UpstreamFilter inner = chain(route, uses.subList(i + 1, uses.size()));
+				UpstreamFilter inner = chain(route, hostPattern, uses.subList(i + 1, uses.size()));
 				return new FilterChain(links, compression.around(inner, failures));
 			}
 			// a limit fails closed unless told otherwise
@@ -182,9 +191,11 @@ public final class Filters {
 		return new FilterChain(links, null);
 	}
 
-	private UpstreamFilter create(String route, String name, FilterConfig settings, FilterFailures failures) {
+	private UpstreamFilter create(String route, String hostPattern, String name, FilterConfig settings,
+			FilterFailures failures) {
 		UpstreamFilterFactory.Context context = UpstreamFilterFactory.Context.builder()
 			.route(route)
+			.hostPattern(hostPattern)
 			.settings(settings)
 			.meters(this.meters)
 			.budget(this.budget)

@@ -166,7 +166,9 @@ class RouteFiltersTest {
 
 			@Override
 			public UpstreamFilter create(Context context) {
-				assertThat(context.route()).isIn("a.test", "b.test");
+				assertThat(context.route()).isIn("a.test", "b.test", "svc-.*\\.local");
+				assertThat(context.hostPattern())
+					.isEqualTo(context.route().equals("svc-.*\\.local") ? "svc-.*\\.local" : "");
 				assertThat(context.settings().args()).isEqualTo(
 						context.route().equals("a.test") ? Map.of("shared", "1", "own", "a") : Map.of("shared", "1"));
 				return (request, headers) -> null;
@@ -180,6 +182,11 @@ class RouteFiltersTest {
 				.filters(List.of(FilterConfig.builder().name("custom").args(Map.of("own", "a")).build()))
 				.build())
 			.upstream(route("b.test").filters(List.of(FilterConfig.builder().name("custom").build())).build())
+			.upstream(Upstream.builder()
+				.hostPattern("svc-.*\\.local")
+				.target(TARGET)
+				.filters(List.of(FilterConfig.builder().name("custom").build()))
+				.build())
 			.build();
 
 		limitOf(properties, List.of(factory));

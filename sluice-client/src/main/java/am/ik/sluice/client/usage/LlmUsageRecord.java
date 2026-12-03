@@ -9,7 +9,8 @@ package am.ik.sluice.client.usage;
  * @param startedAt when the request head passed, in milliseconds since the epoch
  * @param endedAt when the response ended, in milliseconds since the epoch
  * @param durationMs {@code endedAt - startedAt}
- * @param route the route's key
+ * @param route the route's key, or the host the request carried when the route is a
+ * {@code host-pattern}
  * @param api {@code openai} or {@code anthropic}
  * @param model the raw model string a response reported; empty when none did
  * @param stream whether the response was server-sent events

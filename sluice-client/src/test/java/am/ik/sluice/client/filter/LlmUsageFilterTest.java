@@ -367,6 +367,51 @@ class LlmUsageFilterTest {
 		assertThat(sink.records.get(0).status()).isZero();
 	}
 
+	/** One pattern serves many hosts: the record says which, the counters the pattern. */
+	@Test
+	void aPatternRouteRecordsTheHostTheRequestCarried() throws Exception {
+		SimpleMeterRegistry registry = new SimpleMeterRegistry();
+		RecordingSink sink = new RecordingSink();
+		UpstreamFilter filter = Filters.builder()
+			.meters(registry)
+			.budget(TunnelBudget.unlimited())
+			.llmUsageSink(sink)
+			.clientId("client-1")
+			.build()
+			.forRoute(".*\\.api\\.test", ".*\\.api\\.test", List.of(usage().build()));
+
+		String body = "{\"model\":\"gpt-4o\",\"usage\":{\"prompt_tokens\":7,\"completion_tokens\":2}}";
+		FilterTests.exchange(filter, "POST /v1/chat/completions HTTP/1.1\r\nHost: alice.api.test:8443\r\n\r\n",
+				json(body).getBytes(StandardCharsets.UTF_8), 1024);
+
+		assertThat(sink.records).singleElement().extracting(LlmUsageRecord::route).isEqualTo("alice.api.test");
+
+		// rewrite-host replaces the Host; the name the server matched is beside it
+		FilterTests.exchange(filter,
+				"POST /v1/chat/completions HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nX-Forwarded-Host: bob.api.test\r\n\r\n",
+				json(body).getBytes(StandardCharsets.UTF_8), 1024);
+		assertThat(sink.records).extracting(LlmUsageRecord::route).containsExactly("alice.api.test", "bob.api.test");
+
+		assertThat(registry.get("sluice.client.filter.llm.requests")
+			.tag("route", ".*\\.api\\.test")
+			.tag("outcome", "complete")
+			.counter()
+			.count()).isEqualTo(2);
+
+		// no Host to name: the pattern is what there is
+		UpstreamFilter.Exchange exchange = filter.onRequest(UpstreamFilter.Request.builder()
+			.route(".*\\.api\\.test")
+			.address("upstream")
+			.method("POST")
+			.target("/v1/messages")
+			.bodyFollows(true)
+			.build(), headers(Map.of()));
+		assertThat(exchange).isNotNull();
+		exchange.abandon();
+		assertThat(sink.records).extracting(LlmUsageRecord::route)
+			.containsExactly("alice.api.test", "bob.api.test", ".*\\.api\\.test");
+	}
+
 	@Test
 	void unknownArgumentsAreRefused() {
 		assertThatThrownBy(

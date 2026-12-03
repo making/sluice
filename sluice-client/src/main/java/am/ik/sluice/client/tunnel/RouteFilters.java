@@ -74,8 +74,8 @@ final class RouteFilters {
 							"route " + route + " to " + upstream.target() + " is given twice with different filters");
 				}
 			}
-			entries.add(new Entry(route, endpoint, upstream.filters(),
-					upstream.filters().isEmpty() ? null : filters.forRoute(route, upstream.filters())));
+			entries.add(new Entry(route, endpoint, upstream.filters(), upstream.filters().isEmpty() ? null
+					: filters.forRoute(route, upstream.hostPattern(), upstream.filters())));
 		}
 		return new RouteFilters(entries, filters, meters);
 	}

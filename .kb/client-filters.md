@@ -52,6 +52,8 @@ class StampFilterFactory implements UpstreamFilterFactory {
 
 	@Override
 	public UpstreamFilter create(Context context) {
+		// context.hostPattern() is the route's pattern, "" for any other route: one
+		// pattern serves many hosts, and a request's host is what names its consumer
 		String value = context.settings().args().getOrDefault("value", context.route());
 		return (request, requestHeaders) -> (status, headers, bodiless) -> {
 			headers.set("x-stamp", value);

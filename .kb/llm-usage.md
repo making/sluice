@@ -25,6 +25,14 @@ Detail (`LlmUsageRecord`; no prompts, no API keys):
 | `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_creation_tokens` | as the counters count them (input excludes the cache types) |
 | `credential` | reserved: a salted hash of the API key if keys ever identify consumers; empty for now. Attribution is by `route` (one route per user) and `client_id` |
 
+A `host-pattern` route records the host the request carried, without its port
+(`foo.llm.example.com`), not the pattern: one pattern serves many hosts, and the record's
+consumer is the one the request named. The server's `X-Forwarded-Host` names it when it
+rewrote the Host (`rewrite-host`); the Host otherwise. The counters keep the pattern
+(bounded tags); the records and the daily aggregates use the host, so a pattern route's
+usage is per host rather than one lump. Records written before this split stay under the
+pattern.
+
 `abandoned` is an exchange whose response never came (the connection ended, or left HTTP).
 `status_<code>`, `encoded` and `other_type` are the responses whose body was not read.
 
