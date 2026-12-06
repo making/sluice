@@ -28,6 +28,7 @@ class RouterTest {
 		assertThat(route.clientId()).isEqualTo("c1");
 		assertThat(route.address()).isEqualTo("127.0.0.1:3000");
 		assertThat(route.rewriteHost()).isFalse();
+		assertThat(route.tagFor("demo.local:8080")).as("a literal route keeps its own name").isEqualTo("demo.local");
 		// an advertised host is canonicalized like the request host
 		Router upper = new Router();
 		upper.register("c1", List.of(upstream("DEMO.LOCAL.", "http://127.0.0.1:3000")));
@@ -702,6 +703,10 @@ class RouterTest {
 		assertThat(resolved.candidates()).extracting(Router.Route::clientId).containsExactly("c1");
 		assertThat(router.isPattern("svc-.*\\.local")).isTrue();
 		assertThat(router.isPattern("svc-a.local")).isFalse();
+		Router.Route route = router.lookup("svc-a.local").orElseThrow();
+		assertThat(route.tagFor("svc-a.local:3000")).as("a pattern route is named by the host that matched")
+			.isEqualTo("svc-a.local");
+		assertThat(route.tagFor(null)).as("without a host the pattern stands").isEqualTo("svc-.*\\.local");
 	}
 
 	@Test

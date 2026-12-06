@@ -395,9 +395,10 @@ class ForceHttp1MisdirectedE2ETest {
 			finally {
 				this.router.gate().set(H1_HOST, GateState.OPEN);
 			}
-			// the precondition: the page came over h2, from the pattern route
+			// the precondition: the page came over h2, from the pattern route, which the
+			// log names by the host that matched
 			assertThat(accessLines()).anyMatch(line -> line.startsWith("type=req ")
-					&& line.contains(" route=" + FALLBACK_PATTERN + " method=GET path=/ http=2 "));
+					&& line.contains(" route=" + H1_HOST + " method=GET path=/ http=2 "));
 			Response opened = requireNonNull(page.reload());
 			assertThat(opened.status()).isEqualTo(200);
 			assertThat(page.content()).contains(H1_BODY);

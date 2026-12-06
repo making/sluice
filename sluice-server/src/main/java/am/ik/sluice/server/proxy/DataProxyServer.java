@@ -521,7 +521,7 @@ public class DataProxyServer implements SmartLifecycle, Drainable {
 			ConnectionLimits.Admission admission) {
 		if (conn.head().undecodable()) {
 			// a connection error before any stream: nothing of it may be routed
-			access.request(null, "-", "-", "2", null);
+			access.request(null, null, "-", "-", "2", null);
 			this.reject(conn, this.errorResponse.compressionError());
 			return false;
 		}
@@ -564,7 +564,7 @@ public class DataProxyServer implements SmartLifecycle, Drainable {
 			return false;
 		}
 		Router.Route route0 = pick.route();
-		access.route(route0);
+		access.route(route0, conn.head().host());
 		ConnectionHeadParser.Head.Request request = conn.head().request();
 		boolean http2 = conn.head().http2Connection();
 		if ((request != null || http2) && !conn.head().encrypted()) {
@@ -631,7 +631,7 @@ public class DataProxyServer implements SmartLifecycle, Drainable {
 		if (this.routeAuth.protects(route0, conn.head().host())) {
 			// relayed verbatim, no request of it could be checked: refused rather than
 			// passed unchecked (a TLS passthrough connection gets no answer)
-			access.refused(route0, request, 401, "auth-unreadable");
+			access.refused(route0, conn.head().host(), request, 401, "auth-unreadable");
 			this.reject(conn, this.errorResponse.unauthorized(conn.head(), List.of()));
 			return false;
 		}

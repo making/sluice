@@ -63,13 +63,15 @@ public class Router {
 	 * to connect (empty = the server-wide allow list applies), how long a connection
 	 * relayed verbatim may relay no byte either way before it is closed
 	 * ({@code verbatim-idle-timeout}; zero = the route sets none, the server's default
-	 * applies), and the literal host the client announced separately from the pattern key
+	 * applies), the literal host the client announced separately from the pattern key
 	 * ({@code null} when it announced none), so a credential policy configured for that
-	 * host applies to its host pattern too.
+	 * host applies to its host pattern too, and whether {@code domain} is a host pattern
+	 * matched against the request host (a route announced by {@code host-pattern}) rather
+	 * than a literal host.
 	 */
 	public record Route(String clientId, String domain, String address, int listenPort, boolean rewriteHost,
 			boolean tlsPassthrough, boolean forceHttp1, List<String> allowedCidrs, Duration verbatimIdleTimeout,
-			@Nullable String literalHost) {
+			@Nullable String literalHost, boolean hostPattern) {
 
 		public Route {
 			allowedCidrs = allowedCidrs == null ? List.of() : List.copyOf(allowedCidrs);
@@ -101,6 +103,22 @@ public class Router {
 			return this.domain.isEmpty() ? "*" : this.domain;
 		}
 
+		/**
+		 * The name to show for a request whose host resolved to this route: the host
+		 * itself when the route is a host pattern, so the log names the route that
+		 * actually matched rather than the pattern, else {@link #routeTag()}. The host is
+		 * canonicalized as a lookup's is, so its case and trailing dot do not vary.
+		 */
+		public String tagFor(@Nullable String host) {
+			if (this.listenPort > 0 || !this.hostPattern || host == null || host.isBlank()) {
+				return routeTag();
+			}
+			int portSeparator = host.lastIndexOf(':');
+			String bare = portSeparator > host.lastIndexOf(']') ? host.substring(0, portSeparator) : host;
+			String canonical = canonicalHost(bare);
+			return canonical.isEmpty() ? routeTag() : canonical;
+		}
+
 		public static Builder builder() {
 			return new Builder();
 		}
@@ -126,6 +144,8 @@ public class Router {
 			private Duration verbatimIdleTimeout = Duration.ZERO;
 
 			private @Nullable String literalHost;
+
+			private boolean hostPattern;
 
 			private Builder() {
 			}
@@ -184,12 +204,20 @@ public class Router {
 				return this;
 			}
 
+			/**
+			 * Whether {@code domain} is a host pattern matched against the request host.
+			 */
+			public Builder hostPattern(boolean hostPattern) {
+				this.hostPattern = hostPattern;
+				return this;
+			}
+
 			public Route build() {
 				return new Route(Objects.requireNonNull(this.clientId, "clientId is required"),
 						Objects.requireNonNull(this.domain, "domain is required"),
 						Objects.requireNonNull(this.address, "address is required"), this.listenPort, this.rewriteHost,
 						this.tlsPassthrough, this.forceHttp1, this.allowedCidrs, this.verbatimIdleTimeout,
-						this.literalHost);
+						this.literalHost, this.hostPattern);
 			}
 
 		}
@@ -977,6 +1005,7 @@ public class Router {
 			.allowedCidrs(target.allowedCidrs())
 			.verbatimIdleTimeout(target.verbatimIdleTimeout())
 			.literalHost(target.literalHost())
+			.hostPattern(target.hostPattern() != null)
 			.build();
 	}
 

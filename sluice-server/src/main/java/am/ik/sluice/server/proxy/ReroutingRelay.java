@@ -576,7 +576,7 @@ final class ReroutingRelay {
 		if (!inBody) {
 			ConnectionHeadParser.Head.@Nullable Request request = ConnectionHeadParser
 				.http1RequestOf(parser.malformedHead());
-			this.access.request(null, request);
+			this.access.request(null, null, request);
 		}
 		// the requests before the malformed one: every one relayed, but its own head
 		rejectAtBoundary(this.errorResponse.badRequest(), inBody);
@@ -695,7 +695,7 @@ final class ReroutingRelay {
 					ConnectionHeadParser.http1HostOf(head));
 			Verdict verdict = this.routeAuth.verify(route, ConnectionHeadParser.http1Headers(head), origin, host);
 			if (!(verdict instanceof Verdict.Pass pass)) {
-				this.access.refused(route, ConnectionHeadParser.http1RequestOf(head), verdict);
+				this.access.refused(route, host, ConnectionHeadParser.http1RequestOf(head), verdict);
 				this.refusal = this.errorResponse.refusal(ConnectionHeadParser.Head.http1(head, host), verdict);
 				return;
 			}
@@ -723,7 +723,7 @@ final class ReroutingRelay {
 						route = pick.route();
 						verdict = this.routeAuth.verify(route, ConnectionHeadParser.http1Headers(head), origin, host);
 						if (!(verdict instanceof Verdict.Pass passed)) {
-							this.access.refused(route, ConnectionHeadParser.http1RequestOf(head), verdict);
+							this.access.refused(route, host, ConnectionHeadParser.http1RequestOf(head), verdict);
 							this.refusal = this.errorResponse.refusal(ConnectionHeadParser.Head.http1(head, host),
 									verdict);
 							return;
@@ -756,7 +756,7 @@ final class ReroutingRelay {
 			// before the head is queued: the upstream may answer, and the client read it,
 			// before this thread runs again
 			if (request != null) {
-				this.access.request(route, request);
+				this.access.request(route, host, request);
 				leg.session.recordRequest(leg.traffic);
 			}
 			Forwarding.Headers forwarded = this.forwarding.headers(ConnectionHeadParser.http1Headers(head),
@@ -820,7 +820,7 @@ final class ReroutingRelay {
 
 	private @Nullable Resolved refuse(byte[] head, @Nullable String host, byte[] response) {
 		ConnectionHeadParser.Head.@Nullable Request request = ConnectionHeadParser.http1RequestOf(head);
-		this.access.request(null, request);
+		this.access.request(null, null, request);
 		this.refusal = response;
 		return null;
 	}

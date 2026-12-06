@@ -319,7 +319,16 @@ public class AccessLogger {
 		 * and the reject line follow its settings.
 		 */
 		Connection route(Router.Route route) {
-			this.route = route.routeTag();
+			return route(route, null);
+		}
+
+		/**
+		 * Names the route the connection is served by, by the host that resolved to it: a
+		 * host pattern route is reported by that host rather than the pattern (see
+		 * {@link Router.Route#tagFor(String)}).
+		 */
+		Connection route(Router.Route route, @Nullable String host) {
+			this.route = route.tagFor(host);
 			return this.routeKey(route.routeKey());
 		}
 
@@ -359,14 +368,17 @@ public class AccessLogger {
 		 * connection's when the request is rerouted, under that route's settings; a
 		 * {@code null} route (a request routed nowhere) is logged as {@code -} under the
 		 * server-wide ones, a {@code null} request (a head that is no well-formed
-		 * request) with {@code -} for each of its parts.
+		 * request) with {@code -} for each of its parts. {@code host} is the Host /
+		 * {@code :authority} the route resolved by, naming a host pattern route (see
+		 * {@link Router.Route#tagFor(String)}).
 		 */
-		void request(Router.@Nullable Route route, ConnectionHeadParser.Head.@Nullable Request request) {
+		void request(Router.@Nullable Route route, @Nullable String host,
+				ConnectionHeadParser.Head.@Nullable Request request) {
 			if (request == null) {
-				this.request(route, "-", "-", "-", null);
+				this.request(route, host, "-", "-", "-", null);
 			}
 			else {
-				this.request(route, request.method(), request.path(), request.version(), request.userAgent());
+				this.request(route, host, request.method(), request.path(), request.version(), request.userAgent());
 			}
 		}
 
@@ -374,12 +386,12 @@ public class AccessLogger {
 		 * Logs a request head from its parts, for a head that is no well-formed request
 		 * yet has some of them (an h2 head without {@code :path}, say).
 		 */
-		void request(Router.@Nullable Route route, String method, String path, String version,
+		void request(Router.@Nullable Route route, @Nullable String host, String method, String path, String version,
 				@Nullable String userAgent) {
 			if (this.owner == null) {
 				return;
 			}
-			this.logRequest(route == null ? "-" : route.routeTag(), route == null ? "" : route.routeKey(),
+			this.logRequest(route == null ? "-" : route.tagFor(host), route == null ? "" : route.routeKey(),
 					this.owner.policyOf(route), method, path, version, userAgent);
 		}
 
@@ -404,8 +416,8 @@ public class AccessLogger {
 		 * Logs an h2 request head the relay answered {@code 421 Misdirected Request}
 		 * itself: its route's upstream is reached over HTTP/1.1 only.
 		 */
-		void misdirected(Router.Route route, ConnectionHeadParser.Head.Request request) {
-			this.refused(route, request, 421, "force-http1");
+		void misdirected(Router.Route route, @Nullable String host, ConnectionHeadParser.Head.Request request) {
+			this.refused(route, host, request, 421, "force-http1");
 		}
 
 		/**
@@ -417,7 +429,8 @@ public class AccessLogger {
 		 * {@code auth-signed-in} / {@code auth-signed-out}; nothing for a verdict that
 		 * passes. The query of the sign-in's callback (its code and state) is left out.
 		 */
-		void refused(Router.Route route, ConnectionHeadParser.Head.@Nullable Request request, Verdict verdict) {
+		void refused(Router.Route route, @Nullable String host, ConnectionHeadParser.Head.@Nullable Request request,
+				Verdict verdict) {
 			ConnectionHeadParser.Head.Request logged = request;
 			if (request != null && request.path().startsWith(RouteAuthenticator.CALLBACK_PATH + "?")) {
 				logged = new ConnectionHeadParser.Head.Request(request.method(), RouteAuthenticator.CALLBACK_PATH,
@@ -425,11 +438,12 @@ public class AccessLogger {
 			}
 			switch (verdict) {
 				case Verdict.Unauthorized unauthorized ->
-					this.refused(route, logged, 401, "auth-" + unauthorized.reason());
-				case Verdict.Busy busy -> this.refused(route, logged, 503, "auth-busy");
-				case Verdict.Unavailable unavailable -> this.refused(route, logged, 503, "auth-unavailable");
-				case Verdict.Forbidden forbidden -> this.refused(route, logged, 403, "auth-" + forbidden.reason());
-				case Verdict.Redirect redirect -> this.refused(route, logged, 302, "auth-" + redirect.reason());
+					this.refused(route, host, logged, 401, "auth-" + unauthorized.reason());
+				case Verdict.Busy busy -> this.refused(route, host, logged, 503, "auth-busy");
+				case Verdict.Unavailable unavailable -> this.refused(route, host, logged, 503, "auth-unavailable");
+				case Verdict.Forbidden forbidden ->
+					this.refused(route, host, logged, 403, "auth-" + forbidden.reason());
+				case Verdict.Redirect redirect -> this.refused(route, host, logged, 302, "auth-" + redirect.reason());
 				case Verdict.Pass pass -> {
 				}
 			}
@@ -439,8 +453,8 @@ public class AccessLogger {
 		 * Logs a request head the relay answered itself with {@code status} instead of
 		 * relaying it, for {@code reason}.
 		 */
-		void refused(Router.Route route, ConnectionHeadParser.Head.@Nullable Request request, int status,
-				String reason) {
+		void refused(Router.Route route, @Nullable String host, ConnectionHeadParser.Head.@Nullable Request request,
+				int status, String reason) {
 			if (this.noop || this.closed || this.owner == null || !this.owner.policyOf(route).request()
 					|| !this.owner.allowRequest()) {
 				return;
@@ -448,7 +462,7 @@ public class AccessLogger {
 			this.owner.emit(AccessEvent.builder("request", route.routeKey())
 				.field("type", "req")
 				.field("id", this.id)
-				.field("route", route.routeTag())
+				.field("route", route.tagFor(host))
 				.field("method", request == null ? "-" : request.method())
 				.field("path", request == null ? "-" : request.path())
 				.field("http", request == null ? "-" : request.version())

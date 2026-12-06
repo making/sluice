@@ -101,16 +101,16 @@ class AccessLoggerTest {
 			quiet.accept();
 			quiet.route(route("quiet.local", 0));
 			quiet.request(request);
-			quiet.request(route("close.local", 0), request);
-			quiet.request(route("other.local", 0), request);
-			quiet.request(null, request);
-			quiet.request(route("", 0), request);
+			quiet.request(route("close.local", 0), null, request);
+			quiet.request(route("other.local", 0), null, request);
+			quiet.request(null, null, request);
+			quiet.request(route("", 0), null, request);
 			quiet.close();
 			AccessLogger.Connection close = accessLogger.accepted("data", socket);
 			close.accept();
 			close.route(route("close.local", 0));
 			close.request(request);
-			close.refused(route("close.local", 0), request, 401, "auth-missing");
+			close.refused(route("close.local", 0), null, request, 401, "auth-missing");
 			close.close();
 			// rejected once routed (an h2 relay that did not fit): neither its reject
 			// line
@@ -172,7 +172,7 @@ class AccessLoggerTest {
 			other.accept();
 			other.route(route("other.local", 0));
 			other.request(request);
-			other.request(route("loud.local", 0), request);
+			other.request(route("loud.local", 0), null, request);
 			other.close();
 			AccessLogger.Connection loud = accessLogger.accepted("data", socket);
 			loud.accept();
@@ -191,6 +191,35 @@ class AccessLoggerTest {
 				"type=req id=1 route=loud.local", "type=conn id=2 event=close listener=data route=loud.local");
 	}
 
+	/**
+	 * A host pattern route is logged by the host that resolved to it, not by the pattern,
+	 * on its request and close lines alike.
+	 */
+	@Test
+	void aHostPatternRouteIsLoggedByTheHostThatMatched() throws Exception {
+		AccessLogger accessLogger = new AccessLogger(SluiceServerProperties.builder()
+			.accessLog(SluiceServerProperties.AccessLog.builder()
+				.types(Set.of(Type.REQUEST, Type.CLOSE))
+				.rateLimit(SluiceServerProperties.AccessLog.RateLimit.builder().enabled(false).build())
+				.build())
+			.build(), LiveLogTap.off(), this.now::get);
+		ConnectionHeadParser.Head.Request request = new ConnectionHeadParser.Head.Request("GET", "/", "1.1", false,
+				null);
+		String pattern = ".*\\.llm\\.example\\.com";
+		try (ServerSocket serverSocket = loopbackServer();
+				Socket socket = new Socket("127.0.0.1", serverSocket.getLocalPort());
+				Socket accepted = serverSocket.accept()) {
+			AccessLogger.Connection connection = accessLogger.accepted("data", socket);
+			connection.route(patternRoute(pattern), "Foo.LLM.example.com:8443");
+			connection.request(request);
+			connection.request(patternRoute(pattern), "bar.llm.example.com", request);
+			connection.close();
+		}
+		assertThat(this.messages().stream().map(AccessLoggerTest::shape)).containsExactly(
+				"type=req id=1 route=foo.llm.example.com", "type=req id=1 route=bar.llm.example.com",
+				"type=conn id=1 event=close listener=data route=foo.llm.example.com");
+	}
+
 	/** The fields of a line naming its kind, connection, listener and route. */
 	private static String shape(String line) {
 		return Arrays.stream(line.split(" "))
@@ -204,6 +233,15 @@ class AccessLoggerTest {
 			.domain(domain)
 			.address("127.0.0.1:1")
 			.listenPort(listenPort)
+			.build();
+	}
+
+	private static Router.Route patternRoute(String pattern) {
+		return Router.Route.builder()
+			.clientId("client")
+			.domain(pattern)
+			.address("127.0.0.1:1")
+			.hostPattern(true)
 			.build();
 	}
 
@@ -278,10 +316,10 @@ class AccessLoggerTest {
 			ConnectionHeadParser.Head.Request request = new ConnectionHeadParser.Head.Request("GET", "/x", "1.1", false,
 					"agent/1 \"q\" \\ \n\u007f\u009b");
 			Router.Route route = route("a.local", 0);
-			connection.refused(route, request, new Verdict.Unauthorized("missing", List.of()));
-			connection.refused(route, request, new Verdict.Busy(Duration.ofSeconds(1)));
-			connection.refused(route, request, new Verdict.Unavailable(Duration.ofSeconds(10)));
-			connection.refused(route, request, new Verdict.Unauthorized("invalid", List.of()));
+			connection.refused(route, null, request, new Verdict.Unauthorized("missing", List.of()));
+			connection.refused(route, null, request, new Verdict.Busy(Duration.ofSeconds(1)));
+			connection.refused(route, null, request, new Verdict.Unavailable(Duration.ofSeconds(10)));
+			connection.refused(route, null, request, new Verdict.Unauthorized("invalid", List.of()));
 			assertThat(this.messages()).as("the fourth past the request lines' rate")
 				.containsExactly("type=req id=1 route=a.local method=GET path=/x http=1.1 remote=" + remoteOf(socket)
 						+ " status=401 reason=auth-missing userAgent=\"agent/1 \\\"q\\\" \\\\ \\u000a\\u007f\\u009b\"",
