@@ -18,13 +18,13 @@
   {{/peerBuild}}
   <table class="grid upstreams">
     <caption class="visually-hidden">Upstreams of {{clientId}}</caption>
-    <thead><tr><th scope="col">Kind</th><th scope="col">Host</th><th scope="col">Target</th><th scope="col">Role</th><th scope="col" title="From visitors into the tunnel">Inbound</th><th scope="col" title="From the tunnel back to visitors">Outbound</th><th scope="col">Requests</th><th scope="col"><span class="visually-hidden">Note</span></th></tr></thead>
+    <thead><tr><th scope="col">Kind</th><th scope="col">Host</th><th scope="col">Target</th><th scope="col">Role</th><th scope="col" title="From visitors into the tunnel">Inbound</th><th scope="col" title="From the tunnel back to visitors">Outbound</th><th scope="col" title="Request heads relayed">Requests</th><th scope="col"><span class="visually-hidden">Note</span></th></tr></thead>
     <tbody>
     {{#upstreams}}
     <tr data-route="{{routeTag}}"{{#rejected}} class="is-fault"{{/rejected}}>
       <td>{{kind}}</td>
-      <td class="mono">{{#catchAll}}<span class="catch-all">any host</span>{{/catchAll}}{{^catchAll}}{{host}}{{/catchAll}}</td>
-      <td class="mono">{{target}}</td>
+      <td class="mono truncate" title="{{#catchAll}}any host{{/catchAll}}{{^catchAll}}{{host}}{{/catchAll}}">{{#catchAll}}<span class="catch-all">any host</span>{{/catchAll}}{{^catchAll}}{{host}}{{/catchAll}}</td>
+      <td class="mono truncate" title="{{target}}">{{target}}</td>
       <td class="role{{#serving}} is-serving-role{{/serving}}">{{role}}</td>
       <td class="num">{{inbound}}</td>
       <td class="num">{{outbound}}</td>

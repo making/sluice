@@ -147,6 +147,14 @@ code {
 	font-variant-numeric: tabular-nums;
 }
 
+/* peer-supplied literals stay on one line and end in an ellipsis; the title carries
+   the whole value */
+.truncate {
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
+}
+
 .hint {
 	margin: 0 0 0.9rem;
 	color: var(--ink-soft);
@@ -657,13 +665,16 @@ code {
 	font-size: var(--step--1);
 }
 
-.upstreams th:nth-child(1) { width: 5.5rem; }
-.upstreams th:nth-child(2) { width: 19%; }
-.upstreams th:nth-child(4) { width: 10.5rem; }
-.upstreams th:nth-child(5),
-.upstreams th:nth-child(6) { width: 5.5rem; }
-.upstreams th:nth-child(7) { width: 4.5rem; }
-.upstreams th:nth-child(8) { width: 7rem; }
+/* every column is a share of the table: a fixed rem here would consume the whole
+   width as the client card narrows, collapsing the target column to nothing */
+.upstreams th:nth-child(1) { width: 12%; }
+.upstreams th:nth-child(2) { width: 14%; }
+.upstreams th:nth-child(3) { width: 26%; }
+.upstreams th:nth-child(4) { width: 11%; }
+.upstreams th:nth-child(5) { width: 9%; }
+.upstreams th:nth-child(6) { width: 10%; }
+.upstreams th:nth-child(7) { width: 9.5%; }
+.upstreams th:nth-child(8) { width: 8.5%; }
 
 .routes th:nth-child(1) { width: 30%; }
 .routes th:nth-child(3) { width: 8rem; }
@@ -680,6 +691,9 @@ code {
 	color: var(--ink-soft);
 	font-weight: 600;
 	border-bottom: 1px solid var(--hair);
+	overflow: hidden;
+	text-overflow: ellipsis;
+	white-space: nowrap;
 }
 
 .grid tbody td {
