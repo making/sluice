@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.TreeMap;
@@ -507,9 +508,12 @@ public class Router {
 				continue;
 			}
 			Pattern hostPattern = compiledPattern(upstream.getHostPattern(), upstream.getTargetUrl());
+			// the advertised host is canonicalized like the request host, so a case or
+			// trailing-dot variant still resolves to the route and its policy
+			String literalHost = canonicalHost(upstream.getHost());
 			targets.add(Target.builder()
 				.clientId(clientId)
-				.domain(hostPattern == null ? upstream.getHost() : upstream.getHostPattern())
+				.domain(hostPattern == null ? literalHost : upstream.getHostPattern())
 				.address(address)
 				.rewriteHost(upstream.getRewriteHost())
 				.tlsPassthrough(upstream.getTlsPassthrough())
@@ -518,7 +522,7 @@ public class Router {
 				.allowedCidrs(upstream.getAllowedCidrsList())
 				.verbatimIdleTimeout(verbatimIdleTimeoutOf(upstream))
 				.hostPattern(hostPattern)
-				.literalHost(upstream.getHost())
+				.literalHost(literalHost)
 				.weight(Integer.toUnsignedLong(upstream.getWeight()))
 				.build());
 		}
@@ -722,7 +726,16 @@ public class Router {
 			int portSeparator = host.lastIndexOf(':');
 			boolean hasPort = portSeparator > host.lastIndexOf(']'); // not an IPv6 suffix
 			String bareHost = hasPort ? host.substring(0, portSeparator) : host;
-			for (String candidate : hasPort ? List.of(host, bareHost) : List.of(host)) {
+			String canonical = canonicalHost(bareHost);
+			List<String> candidates = new ArrayList<>(3);
+			if (hasPort) {
+				candidates.add(host);
+			}
+			candidates.add(bareHost);
+			if (!canonical.equals(bareHost)) {
+				candidates.add(canonical);
+			}
+			for (String candidate : candidates) {
 				List<Target> targets = this.opened(candidate, this.byDomain.get(candidate));
 				if (targets != null) {
 					return Optional.of(new Match(candidate, targets));
@@ -731,7 +744,8 @@ public class Router {
 			for (Map.Entry<String, List<Target>> entry : this.byPattern.entrySet()) {
 				List<Target> targets = this.opened(entry.getKey(), entry.getValue());
 				Pattern pattern = entry.getValue().get(0).hostPattern();
-				if (targets != null && pattern != null && matches(pattern, bareHost)) {
+				if (targets != null && pattern != null && (matches(pattern, bareHost)
+						|| (!canonical.equals(bareHost) && matches(pattern, canonical)))) {
 					return Optional.of(new Match(entry.getKey(), targets));
 				}
 			}
@@ -741,6 +755,18 @@ public class Router {
 			return Optional.empty();
 		}
 		return Optional.of(new Match("", catchAll));
+	}
+
+	/**
+	 * The host as DNS names compare: lowercased, with one trailing dot (the FQDN root)
+	 * removed. The port is already stripped.
+	 */
+	private static String canonicalHost(String host) {
+		String canonical = host.toLowerCase(Locale.ROOT);
+		if (canonical.length() > 1 && canonical.endsWith(".")) {
+			canonical = canonical.substring(0, canonical.length() - 1);
+		}
+		return canonical;
 	}
 
 	/**

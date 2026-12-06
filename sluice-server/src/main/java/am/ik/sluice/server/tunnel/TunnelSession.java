@@ -831,8 +831,8 @@ public final class TunnelSession implements AutoCloseable {
 		for (Upstream upstream : advertised) {
 			log.atLevel(level)
 				.log("client {} upstream: host=[{}] target={} rewrite-host={} tls-passthrough={} listen-port={} verbatim-idle-timeout={} weight={}",
-						this.clientId, upstream.getHost(), upstream.getTargetUrl(), upstream.getRewriteHost(),
-						upstream.getTlsPassthrough(), upstream.getListenPort(),
+						this.clientId, logSafe(upstream.getHost()), logSafe(upstream.getTargetUrl()),
+						upstream.getRewriteHost(), upstream.getTlsPassthrough(), upstream.getListenPort(),
 						upstream.getVerbatimIdleTimeoutMillis() == 0 ? "server default"
 								: Long.toUnsignedString(upstream.getVerbatimIdleTimeoutMillis()) + "ms",
 						upstream.getWeight() == 0 ? "none" : Integer.toUnsignedString(upstream.getWeight()));
@@ -842,9 +842,27 @@ public final class TunnelSession implements AutoCloseable {
 				log.atLevel(level == Level.DEBUG ? Level.DEBUG : Level.WARN)
 					.log("client {} upstream: host=[{}] is TLS passthrough on a route requiring credentials, "
 							+ "which the data plane cannot check on it: its connections are refused", this.clientId,
-							routeKey);
+							logSafe(routeKey));
 			}
 		}
+	}
+
+	/**
+	 * The value with ASCII control characters replaced, so an advertised host cannot
+	 * terminate or forge a log record.
+	 */
+	private static String logSafe(String value) {
+		StringBuilder safe = null;
+		for (int i = 0; i < value.length(); i++) {
+			char c = value.charAt(i);
+			if (c < 0x20 || c == 0x7f) {
+				if (safe == null) {
+					safe = new StringBuilder(value);
+				}
+				safe.setCharAt(i, '?');
+			}
+		}
+		return safe == null ? value : safe.toString();
 	}
 
 	/**

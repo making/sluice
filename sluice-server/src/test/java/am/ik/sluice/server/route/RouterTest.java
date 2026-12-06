@@ -28,6 +28,10 @@ class RouterTest {
 		assertThat(route.clientId()).isEqualTo("c1");
 		assertThat(route.address()).isEqualTo("127.0.0.1:3000");
 		assertThat(route.rewriteHost()).isFalse();
+		// an advertised host is canonicalized like the request host
+		Router upper = new Router();
+		upper.register("c1", List.of(upstream("DEMO.LOCAL.", "http://127.0.0.1:3000")));
+		assertThat(upper.lookup("demo.local")).isPresent();
 	}
 
 	@Test
@@ -93,6 +97,10 @@ class RouterTest {
 		Router router = new Router();
 		router.register("c1", List.of(upstream("demo.local", "http://127.0.0.1:3000")));
 		assertThat(router.lookup("demo.local:8000")).isPresent();
+		// DNS names are case-insensitive and a trailing dot is the same name
+		assertThat(router.lookup("DEMO.LOCAL")).isPresent();
+		assertThat(router.lookup("demo.local.")).isPresent();
+		assertThat(router.lookup("DEMO.LOCAL.:8000")).isPresent();
 	}
 
 	@Test

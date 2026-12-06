@@ -305,7 +305,8 @@ class RouteAuthenticatorTest {
 		RouteAuthenticator authenticator = authenticator("*.llm.example.com",
 				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "token"))).build());
 
-		for (String host : List.of("a.llm.example.com", "a.b.llm.example.com", "A.LLM.EXAMPLE.COM:8443")) {
+		for (String host : List.of("a.llm.example.com", "a.b.llm.example.com", "A.LLM.EXAMPLE.COM:8443",
+				"a.llm.example.com.")) {
 			assertThat(authenticator.verify(route(host), headers("GET"), Origin.UNKNOWN, host)).as(host)
 				.isInstanceOf(Verdict.Unauthorized.class);
 			assertThat(authenticator.verify(route(host), headers("GET", "authorization", "Bearer token"),
@@ -419,6 +420,16 @@ class RouteAuthenticatorTest {
 		assertThat(authenticator.protects(".*\\.llm\\.example\\.com")).isTrue();
 		assertThat(authenticator.schemes(".*\\.llm\\.example\\.com")).isEmpty();
 		assertThat(authenticator.protects(route(".*\\.llm\\.example\\.com"), null)).isTrue();
+		// a hostless request to a route with no literal host is taken as protected, as
+		// protects() does, rather than passed unchecked
+		assertThat(authenticator.verify(route(".*\\.llm\\.example\\.com"), headers("GET"), Origin.UNKNOWN, null))
+			.isInstanceOf(Verdict.Unauthorized.class);
+		assertThat(authenticator.verify(route(""), headers("GET"), Origin.UNKNOWN, null))
+			.isInstanceOf(Verdict.Unauthorized.class);
+		// without a suffix policy a hostless request stays open
+		RouteAuthenticator exactOnly = authenticator("api.local",
+				SluiceServerProperties.Route.Auth.builder().bearer(List.of(secret("noop", "token"))).build());
+		assertThat(exactOnly.verify(route(""), headers("GET"), Origin.UNKNOWN, null)).isEqualTo(Verdict.OPEN);
 	}
 
 	@Test

@@ -12,15 +12,17 @@ credential cache, the browser sign-in and the refusal logs.
 - A policy is configured under a literal host, a host pattern as written, `*` for the catch-all,
   or a host suffix `*.llm.example.com` covering every host under it. A request takes the first of:
   its route's literal host (exact), its route's key (exact), the most specific suffix of the host
-  it was routed by (the dot included, port dropped, case-insensitive, one label before it at least;
+  it was routed by (the dot included, port dropped, case-insensitive, a trailing dot dropped, one
+  label before it at least;
   the apex is not covered). `*` alone is the catch-all route's key, not a suffix. A `*.` key that
   is no host suffix (`*.`, `*.llm..example.com`, a port) fails the start. An entry with
   `enabled=false` exempts its key instead and stops the search: `console.llm.example.com` stays
   open under `*.llm.example.com`, a more specific exempt suffix (`*.internal.llm.example.com`)
   beats a broader one, and a key naming both credentials and `enabled=false` fails the start. The
   gate and access-log keys stay exact.
-- A connection the data plane cannot read (TLS passthrough, non-HTTP) to a route with no literal
-  host is refused when any suffix policy is configured and its host is unknown: its hosts may be
+- A request or connection to a route with no literal host whose host is unknown (a readable
+  request without `Host`/`:authority`, or a connection the data plane cannot read: TLS
+  passthrough, non-HTTP) is refused when any suffix policy is configured: its hosts may be
   protected. tcp routes take no suffix policy. The console's `Auth:` column shows a suffix policy
   on a literal route key only; a host pattern's hosts are unknown statically.
 - With a suffix key and browser sign-in, the provider must accept the callback of every host under

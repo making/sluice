@@ -429,7 +429,20 @@ public class RouteAuthenticator implements AutoCloseable {
 			return new Decision(true, byKey);
 		}
 		if (host == null) {
-			return this.suffixDecision(literalHost);
+			Decision suffixed = this.suffixDecision(literalHost);
+			if (suffixed.decided()) {
+				return suffixed;
+			}
+			// a route with no literal host may serve a protected host: take it as
+			// protected rather than passed unchecked, as protects() does
+			if (literalHost == null && this.hasSuffixPolicies()) {
+				for (SuffixPolicy suffix : this.suffixes) {
+					if (suffix.policy() != null) {
+						return new Decision(true, suffix.policy());
+					}
+				}
+			}
+			return suffixed;
 		}
 		// as with an exact key, the literal host a host pattern route announced decides
 		// for its other hosts too
@@ -453,6 +466,9 @@ public class RouteAuthenticator implements AutoCloseable {
 			return null;
 		}
 		String bare = bareHost(host.strip()).toLowerCase(Locale.ROOT);
+		if (bare.length() > 1 && bare.endsWith(".")) {
+			bare = bare.substring(0, bare.length() - 1);
+		}
 		for (SuffixPolicy suffix : this.suffixes) {
 			if (bare.length() > suffix.suffix().length() && bare.endsWith(suffix.suffix())) {
 				return suffix;

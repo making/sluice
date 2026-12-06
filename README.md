@@ -319,10 +319,11 @@ docker run --rm --pull always --name sluice-server -p 8000:8000 -p 8001:8001 -p 
   whether the request carried no credential (`Credentials are required.`) or one the route
   refused (`The credentials presented were refused.`).
 - A key beginning `*.` (`*.llm.example.com`) is a host suffix: it applies to every request whose
-  routed host ends with that suffix (port dropped, case-insensitive, one label before it at
-  least; the apex is not covered), whatever route -- literal host or `host-pattern` -- serves it.
-  The route's literal host and its exact route key come first; `*` alone stays the catch-all
-  route's key.
+  routed host ends with that suffix (port dropped, case-insensitive, a trailing dot dropped, one
+  label before it at least; the apex is not covered), whatever route -- literal host or
+  `host-pattern` -- serves it. The route's literal host and its exact route key come first; `*`
+  alone stays the catch-all route's key. A request without a `Host`/`:authority` to a route with
+  no literal host is refused when any suffix policy is configured.
 - `enabled=false` exempts its key instead: `sluice.route.auth.[console.llm.example.com].enabled=false`
   leaves that host open even when `*.llm.example.com` protects the rest, and a more specific
   exempt suffix (`*.internal.llm.example.com`) beats a broader one. An entry naming both
