@@ -67,6 +67,12 @@ class H2DemuxResetOrderE2ETest {
 
 	private static final int CANCEL = 0x8;
 
+	/**
+	 * A hang guard, not a speed bound: a loaded CI runner relays a reset under thirty
+	 * streams' DATA flood in seconds, not milliseconds.
+	 */
+	private static final Duration GUARD = Duration.ofSeconds(20);
+
 	private static final AtomicLong PINGS = new AtomicLong();
 
 	private static final ExecutorService UPSTREAM_EXECUTOR = Executors.newVirtualThreadPerTaskExecutor();
@@ -117,17 +123,17 @@ class H2DemuxResetOrderE2ETest {
 		try (H2TestClient client = H2TestClient.connect(dataPort)) {
 			// the leg's first stream: the upstream's SETTINGS lift the one-stream limit
 			client.headers(1, true, get(route));
-			assertThat(client.awaitEnd(1, Duration.ofSeconds(5))).isTrue();
+			assertThat(client.awaitEnd(1, GUARD)).isTrue();
 			for (int i = 0; i < STREAMS; i++) {
 				client.raw(end.bytes(3 + 2 * i, route));
 			}
 			int sentinel = 3 + 2 * STREAMS;
 			client.headers(sentinel, true, get(route));
-			assertThat(client.awaitEnd(sentinel, Duration.ofSeconds(5))).isTrue();
+			assertThat(client.awaitEnd(sentinel, GUARD)).isTrue();
 			for (int i = 0; i < STREAMS; i++) {
 				int streamId = 3 + 2 * i;
 				Awaitility.await()
-					.atMost(Duration.ofSeconds(5))
+					.atMost(GUARD)
 					.untilAsserted(() -> assertThat(resetsOf(received, streamId)).as("stream %d", streamId)
 						.containsExactly(CANCEL));
 			}
@@ -175,7 +181,7 @@ class H2DemuxResetOrderE2ETest {
 				client.headers(streamId, true, get(route));
 			}
 			for (int streamId : streams) {
-				assertThat(client.awaitTrue(() -> client.reset(streamId) != null, Duration.ofSeconds(5)))
+				assertThat(client.awaitTrue(() -> client.reset(streamId) != null, GUARD))
 					.as("stream %d reset", streamId)
 					.isTrue();
 			}
@@ -216,19 +222,19 @@ class H2DemuxResetOrderE2ETest {
 				client.headers(streamId, true, get(route));
 			}
 			for (int streamId : streams) {
-				assertThat(client.awaitTrue(() -> client.dataReceived(streamId) > 0, Duration.ofSeconds(10)))
+				assertThat(client.awaitTrue(() -> client.dataReceived(streamId) > 0, GUARD))
 					.as("stream %d streams", streamId)
 					.isTrue();
 				client.frame(TestH2.WINDOW_UPDATE, 0, streamId, TestH2.int32(0));
 			}
 			for (int streamId : streams) {
-				assertThat(client.awaitTrue(() -> client.reset(streamId) != null, Duration.ofSeconds(5)))
+				assertThat(client.awaitTrue(() -> client.reset(streamId) != null, GUARD))
 					.as("stream %d reset", streamId)
 					.isTrue();
 				// the relay's CANCEL first: the upstream's DATA in flight after it is
 				// ignored
 				Awaitility.await()
-					.atMost(Duration.ofSeconds(5))
+					.atMost(GUARD)
 					.untilAsserted(() -> assertThat(resetsOf(received, streamId)).as("stream %d", streamId)
 						.first()
 						.isEqualTo(CANCEL));
@@ -296,8 +302,7 @@ class H2DemuxResetOrderE2ETest {
 	private static void awaitPingAck(H2TestClient client) throws Exception {
 		byte[] ping = Arrays.copyOf(TestH2.int32((int) PINGS.incrementAndGet()), 8);
 		client.frame(TestH2.PING, 0, 0, ping);
-		assertThat(client.awaitTrue(() -> client.pingAcks().stream().anyMatch(ack -> Arrays.equals(ack, ping)),
-				Duration.ofSeconds(5)))
+		assertThat(client.awaitTrue(() -> client.pingAcks().stream().anyMatch(ack -> Arrays.equals(ack, ping)), GUARD))
 			.as("the relay acked the PING")
 			.isTrue();
 	}
