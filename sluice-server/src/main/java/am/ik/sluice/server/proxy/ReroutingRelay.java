@@ -757,6 +757,7 @@ final class ReroutingRelay {
 			// before this thread runs again
 			if (request != null) {
 				this.access.request(route, request);
+				leg.session.recordRequest(leg.traffic);
 			}
 			Forwarding.Headers forwarded = this.forwarding.headers(ConnectionHeadParser.http1Headers(head),
 					ConnectionHeadParser.http1HostOf(head));
@@ -886,6 +887,9 @@ final class ReroutingRelay {
 
 		private final Counter outbound;
 
+		/** The route's traffic on the session, resolved once. */
+		private final TunnelSession.RouteTraffic traffic;
+
 		/** The response framing; driven by the inbound side under the sink lock. */
 		private final ResponseTracker tracker;
 
@@ -933,6 +937,7 @@ final class ReroutingRelay {
 			this.connection = session.open(route, DataProxyServer.ALPN_HTTP_1_1, ReroutingRelay.this.peer);
 			this.inbound = meterRegistry.counter(METRIC_NAME, "direction", "inbound", "route", route.routeTag());
 			this.outbound = meterRegistry.counter(METRIC_NAME, "direction", "outbound", "route", route.routeTag());
+			this.traffic = session.routeTraffic(route.routeTag());
 			this.tracker = new ResponseTracker(this);
 			session.onWithdrawn(this.connection.connectionId(), () -> retireIfWithdrawn(this));
 			pending.incrementAndGet();
@@ -961,7 +966,7 @@ final class ReroutingRelay {
 				return;
 			}
 			this.inbound.increment(length);
-			this.session.recordRelayed(length, StreamRelay.Direction.TO_REMOTE);
+			this.session.recordRelayed(length, StreamRelay.Direction.TO_REMOTE, this.traffic);
 			access.bytes(length, StreamRelay.Direction.TO_REMOTE);
 		}
 
@@ -1274,7 +1279,7 @@ final class ReroutingRelay {
 					this.sinkLock.unlock();
 				}
 				leg.outbound.increment(n);
-				leg.session.recordRelayed(n, StreamRelay.Direction.TO_LOCAL);
+				leg.session.recordRelayed(n, StreamRelay.Direction.TO_LOCAL, leg.traffic);
 				this.access.bytes(n, StreamRelay.Direction.TO_LOCAL);
 				// a response completed: the leg may be idle now
 				retireIfWithdrawn(leg);

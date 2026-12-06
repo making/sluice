@@ -639,6 +639,7 @@ public class DataProxyServer implements SmartLifecycle, Drainable {
 		access.connectionId(connection.connectionId());
 		if (request != null) {
 			access.request(request);
+			session.recordRequest(session.routeTraffic(route0.routeTag()));
 		}
 		StreamRelay relay = StreamRelay
 			.builder(ProgressPipe.of(conn.pipe(), deadline::progress), connection, session.sender())
@@ -749,6 +750,7 @@ public class DataProxyServer implements SmartLifecycle, Drainable {
 			AccessLogger.Connection access) {
 		Counter inbound = this.meterRegistry.counter(METRIC_NAME, "direction", "inbound", "route", route.routeTag());
 		Counter outbound = this.meterRegistry.counter(METRIC_NAME, "direction", "outbound", "route", route.routeTag());
+		TunnelSession.RouteTraffic traffic = session.routeTraffic(route.routeTag());
 		return new StreamRelay.Listener() {
 
 			@Override
@@ -758,7 +760,7 @@ public class DataProxyServer implements SmartLifecycle, Drainable {
 			@Override
 			public void onBytesRelayed(long count, StreamRelay.Direction direction) {
 				(direction == StreamRelay.Direction.TO_REMOTE ? inbound : outbound).increment(count);
-				session.recordRelayed(count, direction);
+				session.recordRelayed(count, direction, traffic);
 				access.bytes(count, direction);
 			}
 		};

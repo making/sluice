@@ -186,9 +186,9 @@ class ConsoleView {
 			.stream()
 			.collect(Collectors.toMap(Router.RouteGroup::key, group -> group));
 		SortedMap<Integer, TcpPortGateway.Binding> bindings = this.tcpPortGateway.bindings();
-		return this.liveSessions()
-			.stream()
-			.map(session -> Client.builder()
+		return this.liveSessions().stream().map(session -> {
+			Map<String, TunnelSession.RouteTraffic> traffic = session.routeTraffic();
+			return Client.builder()
 				.clientId(session.clientId())
 				.remoteAddress(session.remoteAddress())
 				.connectedFor(Humanize.duration(Duration.between(session.connectedAt(), now)))
@@ -201,15 +201,30 @@ class ConsoleView {
 				.peerBuild(PeerBuildView.of(session.clientBuild().orElse(null)))
 				.upstreams(session.upstreams()
 					.stream()
-					.map(upstream -> upstreamRow(upstream, session.rejectedPorts().contains(upstream.getListenPort()))
+					.map(upstream -> upstreamRow(upstream, session.rejectedPorts().contains(upstream.getListenPort()),
+							traffic.get(routeTag(upstream)))
 						.role(role(session.clientId(), upstream, httpByKey, bindings))
 						.build())
 					.toList())
-				.build())
-			.toList();
+				.build();
+		}).toList();
 	}
 
-	private static UpstreamRow.Builder upstreamRow(Upstream upstream, boolean rejected) {
+	/**
+	 * The route tag the server accounts the upstream's traffic under, matching
+	 * {@link Router.Route#routeTag()}.
+	 */
+	private static String routeTag(Upstream upstream) {
+		int listenPort = upstream.getListenPort();
+		if (listenPort > 0) {
+			return "tcp:" + listenPort;
+		}
+		String key = routeKey(upstream);
+		return key.isEmpty() ? "*" : key;
+	}
+
+	private static UpstreamRow.Builder upstreamRow(Upstream upstream, boolean rejected,
+			TunnelSession.@Nullable RouteTraffic traffic) {
 		int listenPort = upstream.getListenPort();
 		String kind = listenPort > 0 ? "TCP :" + listenPort : upstream.getTlsPassthrough() ? "TLS passthrough" : "HTTP";
 		String note = rejected ? "Port not bound" : listenPort > 0 || upstream.getTlsPassthrough() ? ""
@@ -218,12 +233,20 @@ class ConsoleView {
 		if (!rejected && listenPort == 0 && !upstream.getTlsPassthrough() && upstream.getForceHttp1()) {
 			note = note.isEmpty() ? "HTTP/1.1 only" : note + ", HTTP/1.1 only";
 		}
+		boolean requestCounted = !rejected && listenPort == 0 && !upstream.getTlsPassthrough();
+		long inbound = !rejected && traffic != null ? traffic.bytesInbound() : 0;
+		long outbound = !rejected && traffic != null ? traffic.bytesOutbound() : 0;
+		long requests = traffic != null ? traffic.requests() : 0;
 		return UpstreamRow.builder()
+			.routeTag(routeTag(upstream))
 			.host(routeKey(upstream))
 			.target(upstream.getTargetUrl())
 			.kind(kind)
 			.note(note)
-			.rejected(rejected);
+			.rejected(rejected)
+			.inbound(rejected ? "-" : Humanize.bytes(inbound))
+			.outbound(rejected ? "-" : Humanize.bytes(outbound))
+			.requests(requestCounted ? Long.toString(requests) : "-");
 	}
 
 	/**
@@ -728,11 +751,17 @@ class ConsoleView {
 	/**
 	 * One upstream advertised by a client.
 	 *
+	 * @param routeTag the tag the server accounts the route's traffic under
 	 * @param host public host ({@code ""} = catch-all)
 	 * @param note short qualifier (host handling, or why the port is not bound)
 	 * @param rejected whether the listen port was refused by this node
+	 * @param inbound bytes relayed from visitors into the tunnel, for display
+	 * @param outbound bytes relayed from the tunnel back to visitors, for display
+	 * @param requests request heads relayed on the route ({@code "-"} where the protocol
+	 * carries none)
 	 */
-	public record UpstreamRow(String host, String target, String kind, String note, boolean rejected, String role) {
+	public record UpstreamRow(String routeTag, String host, String target, String kind, String note, boolean rejected,
+			String role, String inbound, String outbound, String requests) {
 
 		public boolean catchAll() {
 			return this.host.isEmpty();
@@ -748,6 +777,8 @@ class ConsoleView {
 
 		public static final class Builder {
 
+			private String routeTag = "";
+
 			private String host = "";
 
 			private @Nullable String target;
@@ -760,7 +791,33 @@ class ConsoleView {
 
 			private String role = "";
 
+			private String inbound = "-";
+
+			private String outbound = "-";
+
+			private String requests = "-";
+
 			private Builder() {
+			}
+
+			public Builder routeTag(String routeTag) {
+				this.routeTag = routeTag;
+				return this;
+			}
+
+			public Builder inbound(String inbound) {
+				this.inbound = inbound;
+				return this;
+			}
+
+			public Builder outbound(String outbound) {
+				this.outbound = outbound;
+				return this;
+			}
+
+			public Builder requests(String requests) {
+				this.requests = requests;
+				return this;
 			}
 
 			public Builder role(String role) {
@@ -794,8 +851,10 @@ class ConsoleView {
 			}
 
 			public UpstreamRow build() {
-				return new UpstreamRow(this.host, Objects.requireNonNull(this.target, "target is required"),
-						Objects.requireNonNull(this.kind, "kind is required"), this.note, this.rejected, this.role);
+				return new UpstreamRow(this.routeTag, this.host,
+						Objects.requireNonNull(this.target, "target is required"),
+						Objects.requireNonNull(this.kind, "kind is required"), this.note, this.rejected, this.role,
+						this.inbound, this.outbound, this.requests);
 			}
 
 		}

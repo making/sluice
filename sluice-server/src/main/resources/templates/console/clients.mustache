@@ -18,19 +18,22 @@
   {{/peerBuild}}
   <table class="grid upstreams">
     <caption class="visually-hidden">Upstreams of {{clientId}}</caption>
-    <thead><tr><th scope="col">Kind</th><th scope="col">Host</th><th scope="col">Target</th><th scope="col">Role</th><th scope="col"><span class="visually-hidden">Note</span></th></tr></thead>
+    <thead><tr><th scope="col">Kind</th><th scope="col">Host</th><th scope="col">Target</th><th scope="col">Role</th><th scope="col" title="From visitors into the tunnel">Inbound</th><th scope="col" title="From the tunnel back to visitors">Outbound</th><th scope="col">Requests</th><th scope="col"><span class="visually-hidden">Note</span></th></tr></thead>
     <tbody>
     {{#upstreams}}
-    <tr{{#rejected}} class="is-fault"{{/rejected}}>
+    <tr data-route="{{routeTag}}"{{#rejected}} class="is-fault"{{/rejected}}>
       <td>{{kind}}</td>
       <td class="mono">{{#catchAll}}<span class="catch-all">any host</span>{{/catchAll}}{{^catchAll}}{{host}}{{/catchAll}}</td>
       <td class="mono">{{target}}</td>
       <td class="role{{#serving}} is-serving-role{{/serving}}">{{role}}</td>
+      <td class="num">{{inbound}}</td>
+      <td class="num">{{outbound}}</td>
+      <td class="num" data-stat="requests">{{requests}}</td>
       <td class="note">{{note}}</td>
     </tr>
     {{/upstreams}}
     {{^upstreams}}
-    <tr><td colspan="5" class="empty">Waiting for the client to advertise its upstreams.</td></tr>
+    <tr><td colspan="8" class="empty">Waiting for the client to advertise its upstreams.</td></tr>
     {{/upstreams}}
     </tbody>
   </table>

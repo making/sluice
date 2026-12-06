@@ -327,17 +327,13 @@ class ConsoleE2ETest {
 		page.navigate("http://127.0.0.1:" + this.port + "/console");
 		int httpPort = Objects.requireNonNull(httpUpstream).getAddress().getPort();
 		int tcpPort = Objects.requireNonNull(tcpUpstream).getLocalPort();
-		assertThat(page.locator("[data-client='" + CLIENT_ID + "'] table.upstreams tbody").innerText())
-			.isEqualToNormalizingWhitespace("""
-					HTTP demo.local http://127.0.0.1:%d Serving Keeps Host
-					TCP :%d db.local tcp://127.0.0.1:%d Serving
-					HTTP h1only.local http://127.0.0.1:%d Weight 2 of 3 Keeps Host, HTTP/1.1 only
-					""".formatted(httpPort, tcpRoutePort, tcpPort, httpPort));
-		assertThat(page.locator("[data-client='" + STANDBY_ID + "'] table.upstreams tbody").innerText())
-			.isEqualToNormalizingWhitespace("""
-					HTTP demo.local http://127.0.0.1:%d Standby, console-client serves Keeps Host
-					HTTP h1only.local http://127.0.0.1:%d Weight 1 of 3 Keeps Host, HTTP/1.1 only
-					""".formatted(httpPort, httpPort));
+		assertThat(upstreamLines(page, CLIENT_ID)).containsExactly(
+				"HTTP demo.local http://127.0.0.1:%d Serving Keeps Host".formatted(httpPort),
+				"TCP :%d db.local tcp://127.0.0.1:%d Serving".formatted(tcpRoutePort, tcpPort),
+				"HTTP h1only.local http://127.0.0.1:%d Weight 2 of 3 Keeps Host, HTTP/1.1 only".formatted(httpPort));
+		assertThat(upstreamLines(page, STANDBY_ID)).containsExactly(
+				"HTTP demo.local http://127.0.0.1:%d Standby, console-client serves Keeps Host".formatted(httpPort),
+				"HTTP h1only.local http://127.0.0.1:%d Weight 1 of 3 Keeps Host, HTTP/1.1 only".formatted(httpPort));
 		assertThat(page.locator("tbody[data-route='demo.local']").innerText()).isEqualToNormalizingWhitespace("""
 				demo.local Smallest client id wins Open Shut
 				console-client 127.0.0.1:%d Serving
@@ -362,6 +358,27 @@ class ConsoleE2ETest {
 					:%d listening, owned by console-client Open Log: close Shut
 					console-client 127.0.0.1:%d Serving
 					""".formatted(tcpRoutePort, tcpPort));
+	}
+
+	/**
+	 * The console shows each upstream's traffic on its client's session: bytes both ways
+	 * and the request heads relayed, which a tcp route carries none of.
+	 */
+	@Test
+	void upstreamTrafficIsShownPerRoute() throws Exception {
+		Page page = page();
+		page.navigate("http://127.0.0.1:" + this.port + "/console");
+		Locator row = page.locator("[data-client='" + CLIENT_ID + "'] tr[data-route='demo.local']");
+		long before = Long.parseLong(row.locator("[data-stat='requests']").innerText());
+		dataPlaneGet("/traffic");
+		page.navigate("http://127.0.0.1:" + this.port + "/console");
+		assertThat(Long.parseLong(row.locator("[data-stat='requests']").innerText())).isEqualTo(before + 1);
+		assertThat(row.locator("td:nth-child(5)").innerText()).isNotEqualTo("-");
+		assertThat(row.locator("td:nth-child(6)").innerText()).isNotEqualTo("-");
+		assertThat(page
+			.locator("[data-client='" + CLIENT_ID + "'] tr[data-route='tcp:" + tcpRoutePort
+					+ "'] [data-stat='requests']")
+			.innerText()).isEqualTo("-");
 	}
 
 	/**
@@ -597,6 +614,23 @@ class ConsoleE2ETest {
 		finally {
 			wicket.onCompleted();
 		}
+	}
+
+	/**
+	 * One line per upstream row without its traffic columns, which vary with the requests
+	 * other tests make.
+	 */
+	private static List<String> upstreamLines(Page page, String clientId) {
+		Locator rows = page.locator("[data-client='" + clientId + "'] table.upstreams tbody tr");
+		List<String> lines = new java.util.ArrayList<>();
+		for (int i = 0; i < rows.count(); i++) {
+			Locator cells = rows.nth(i).locator("td");
+			lines.add((cells.nth(0).innerText() + " " + cells.nth(1).innerText() + " " + cells.nth(2).innerText() + " "
+					+ cells.nth(3).innerText() + " " + cells.nth(7).innerText())
+				.replaceAll("\\s+", " ")
+				.strip());
+		}
+		return lines;
 	}
 
 	/** A request to demo.local through the data plane, read to its end. */

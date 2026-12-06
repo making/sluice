@@ -869,6 +869,7 @@ final class NettyHttp2DemuxRelay {
 			}
 		}
 		this.access.request(route, request);
+		leg.session.recordRequest(leg.traffic);
 		return true;
 	}
 
@@ -1328,20 +1329,21 @@ final class NettyHttp2DemuxRelay {
 			.counter(TUNNEL_BYTES, "direction", "inbound", "route", route.routeTag());
 		Counter outbound = this.meters.registry()
 			.counter(TUNNEL_BYTES, "direction", "outbound", "route", route.routeTag());
+		TunnelSession.RouteTraffic traffic = session.routeTraffic(route.routeTag());
 		AccessLogger.Connection access = this.access;
 		return new Hop.Traffic() {
 
 			@Override
 			public void read(long bytes) {
 				outbound.increment(bytes);
-				session.recordRelayed(bytes, StreamRelay.Direction.TO_LOCAL);
+				session.recordRelayed(bytes, StreamRelay.Direction.TO_LOCAL, traffic);
 				access.bytes(bytes, StreamRelay.Direction.TO_LOCAL);
 			}
 
 			@Override
 			public void written(long bytes) {
 				inbound.increment(bytes);
-				session.recordRelayed(bytes, StreamRelay.Direction.TO_REMOTE);
+				session.recordRelayed(bytes, StreamRelay.Direction.TO_REMOTE, traffic);
 				access.bytes(bytes, StreamRelay.Direction.TO_REMOTE);
 			}
 
@@ -2207,6 +2209,9 @@ final class NettyHttp2DemuxRelay {
 
 		final H2DemuxMeters.Route routeMeters;
 
+		/** The route's traffic on the session, resolved once. */
+		final TunnelSession.RouteTraffic traffic;
+
 		/** Set once the hop is built. */
 		@Nullable Hop hop;
 
@@ -2243,6 +2248,7 @@ final class NettyHttp2DemuxRelay {
 		Leg(String routeTag, TunnelSession session, H2DemuxMeters.Route routeMeters, LongAdder writesHeld) {
 			this.routeTag = routeTag;
 			this.session = session;
+			this.traffic = session.routeTraffic(routeTag);
 			this.routeMeters = routeMeters;
 			this.writesHeld = writesHeld;
 		}

@@ -4,6 +4,7 @@ import java.net.InetAddress;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
 import java.util.Set;
@@ -15,6 +16,7 @@ import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
+import java.util.concurrent.atomic.LongAdder;
 import java.util.function.Consumer;
 import java.util.function.Predicate;
 import java.util.stream.Collectors;
@@ -104,6 +106,9 @@ public final class TunnelSession implements AutoCloseable {
 	private final AtomicLong bytesInbound = new AtomicLong();
 
 	private final AtomicLong bytesOutbound = new AtomicLong();
+
+	/** Traffic of each route this session relayed, by route tag. */
+	private final ConcurrentMap<String, RouteTraffic> routeTraffic = new ConcurrentHashMap<>();
 
 	private volatile List<Upstream> upstreams = List.of();
 
@@ -965,15 +970,40 @@ public final class TunnelSession implements AutoCloseable {
 	}
 
 	/**
+	 * The traffic the session accounts for one route; resolved once per connection or
+	 * leg, so relaying adds no map lookup.
+	 */
+	public RouteTraffic routeTraffic(String routeTag) {
+		return this.routeTraffic.computeIfAbsent(routeTag, tag -> new RouteTraffic());
+	}
+
+	/** The traffic of each route the session relayed, by route tag. */
+	public Map<String, RouteTraffic> routeTraffic() {
+		return Map.copyOf(this.routeTraffic);
+	}
+
+	/**
 	 * Accounts relayed bytes: {@link StreamRelay.Direction#TO_REMOTE} flows from the
 	 * public peer into the tunnel (inbound), {@link StreamRelay.Direction#TO_LOCAL} back
 	 * to the peer (outbound).
+	 * @param traffic the route's traffic, from {@link #routeTraffic(String)}
 	 */
-	public void recordRelayed(long count, StreamRelay.Direction direction) {
+	public void recordRelayed(long count, StreamRelay.Direction direction, RouteTraffic traffic) {
 		switch (direction) {
-			case TO_REMOTE -> this.bytesInbound.addAndGet(count);
-			case TO_LOCAL -> this.bytesOutbound.addAndGet(count);
+			case TO_REMOTE -> {
+				this.bytesInbound.addAndGet(count);
+				traffic.inbound.add(count);
+			}
+			case TO_LOCAL -> {
+				this.bytesOutbound.addAndGet(count);
+				traffic.outbound.add(count);
+			}
 		}
+	}
+
+	/** Accounts a request head relayed on the route. */
+	public void recordRequest(RouteTraffic traffic) {
+		traffic.requests.increment();
 	}
 
 	public long bytesInbound() {
@@ -982,6 +1012,35 @@ public final class TunnelSession implements AutoCloseable {
 
 	public long bytesOutbound() {
 		return this.bytesOutbound.get();
+	}
+
+	/**
+	 * Relayed bytes and requests of one route on one session; in memory, reset when the
+	 * session reconnects.
+	 */
+	public static final class RouteTraffic {
+
+		private final LongAdder inbound = new LongAdder();
+
+		private final LongAdder outbound = new LongAdder();
+
+		private final LongAdder requests = new LongAdder();
+
+		private RouteTraffic() {
+		}
+
+		public long bytesInbound() {
+			return this.inbound.sum();
+		}
+
+		public long bytesOutbound() {
+			return this.outbound.sum();
+		}
+
+		public long requests() {
+			return this.requests.sum();
+		}
+
 	}
 
 	/**

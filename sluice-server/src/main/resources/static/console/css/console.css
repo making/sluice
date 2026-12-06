@@ -660,7 +660,10 @@ code {
 .upstreams th:nth-child(1) { width: 5.5rem; }
 .upstreams th:nth-child(2) { width: 19%; }
 .upstreams th:nth-child(4) { width: 10.5rem; }
-.upstreams th:nth-child(5) { width: 7rem; }
+.upstreams th:nth-child(5),
+.upstreams th:nth-child(6) { width: 5.5rem; }
+.upstreams th:nth-child(7) { width: 4.5rem; }
+.upstreams th:nth-child(8) { width: 7rem; }
 
 .routes th:nth-child(1) { width: 30%; }
 .routes th:nth-child(3) { width: 8rem; }
