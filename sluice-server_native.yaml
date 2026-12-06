@@ -1,8 +1,8 @@
-image: ghcr.io/making/sluice/sluice-server@sha256:9e9098765bf3bb68f64631db540bd45ddf297868bce8986dbfe2406b76851652
-git_revision: 8751c953e944053b9c6a551724695b7a097b73b0
+image: ghcr.io/making/sluice/sluice-server@sha256:1b7f78045fe87bccd8bd664c54b914d33f408a62ff3fd00c1aee9449f96fab99
+git_revision: 0fcf10c4aac6237f3a4b0c77728246f23709ac77
 deployment:
   image:
     repository: ghcr.io/making/sluice/sluice-server
-    digest: sha256:9e9098765bf3bb68f64631db540bd45ddf297868bce8986dbfe2406b76851652
+    digest: sha256:1b7f78045fe87bccd8bd664c54b914d33f408a62ff3fd00c1aee9449f96fab99
   podLabels:
-    github.com/revision: 8751c953e944053b9c6a551724695b7a097b73b0
+    github.com/revision: 0fcf10c4aac6237f3a4b0c77728246f23709ac77
