@@ -23,8 +23,8 @@
     {{#upstreams}}
     <tr data-route="{{routeTag}}"{{#rejected}} class="is-fault"{{/rejected}}>
       <td>{{kind}}</td>
-      <td class="mono truncate" title="{{#catchAll}}any host{{/catchAll}}{{^catchAll}}{{host}}{{/catchAll}}">{{#catchAll}}<span class="catch-all">any host</span>{{/catchAll}}{{^catchAll}}{{host}}{{/catchAll}}</td>
-      <td class="mono truncate" title="{{target}}">{{target}}</td>
+      <td class="mono cell"><span class="cell__text" tabindex="0">{{#catchAll}}<span class="catch-all">any host</span>{{/catchAll}}{{^catchAll}}{{host}}{{/catchAll}}</span></td>
+      <td class="mono cell"><span class="cell__text" tabindex="0">{{target}}</span></td>
       <td class="role{{#serving}} is-serving-role{{/serving}}">{{role}}</td>
       <td class="num">{{inbound}}</td>
       <td class="num">{{outbound}}</td>

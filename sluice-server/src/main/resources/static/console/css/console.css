@@ -147,12 +147,44 @@ code {
 	font-variant-numeric: tabular-nums;
 }
 
-/* peer-supplied literals stay on one line and end in an ellipsis; the title carries
-   the whole value */
-.truncate {
+/* peer-supplied literals stay on one line and end in an ellipsis; hovering or focusing
+   one unfolds the whole value as selectable text, so it can be copied */
+.cell {
+	position: relative;
+}
+
+.cell:is(:hover, :focus-within) {
+	z-index: 2;
+}
+
+.cell__text {
+	display: block;
 	overflow: hidden;
 	text-overflow: ellipsis;
 	white-space: nowrap;
+}
+
+.cell__text:focus-visible {
+	outline: 2px solid var(--water);
+	outline-offset: 2px;
+}
+
+.cell:is(:hover, :focus-within) .cell__text {
+	position: absolute;
+	top: 0;
+	left: 0;
+	z-index: 2;
+	width: max-content;
+	max-width: min(36rem, 80vw);
+	padding: 0.3rem 0.5rem;
+	border: 1px solid var(--hair);
+	background: var(--paper-raised);
+	color: var(--ink);
+	white-space: normal;
+	overflow: visible;
+	text-overflow: clip;
+	overflow-wrap: anywhere;
+	user-select: text;
 }
 
 .hint {
