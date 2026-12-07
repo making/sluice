@@ -40,6 +40,8 @@ carry a `node` common tag. User-facing summary: README "Health / metrics".
 | `sluice_client_llm_usage_written_total` | LLM usage records the sink wrote |
 | `sluice_client_llm_usage_dropped_total` | LLM usage records dropped: the sink's queue was full |
 | `sluice_client_llm_usage_failed_total` | LLM usage records a batch gave up on |
+| `sluice_client_filter_concurrency_in_flight` | requests in flight on a route, as its `concurrency` filter counted them, by `route` |
+| `sluice_client_filter_concurrency_refused_total` | requests the `concurrency` filter answered `429`: past the route's limit, by `route` |
 | `sluice_client_filter_llm_guard_requests_total` | requests the `llm-guard` filter decided on, by `route`, `api` (`openai` / `anthropic`; `none` for another path), `outcome`: `allowed`, `lowered`, `model`, `max_tokens`, `unreadable`, `path` (not in `other-paths`) |
 | `sluice_client_filter_redact_bodies_total` | bodies the `redact` filter saw, by `route`, `side` (`request` / `response`), `outcome`: `redacted`, `clean` (no match), `cut`, `encoded`, `other_type` |
 | `sluice_client_filter_redact_replacements_total` | matches it replaced, by `route`, `side`, `rule` |

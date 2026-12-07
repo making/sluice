@@ -37,7 +37,7 @@ Real h2 needs either an h2 endpoint on the client, with `proxy.hop` and netty's 
 
 ## Settings
 
-`sluice.client.filters.<name>` defines a filter: a plugin, or the defaults of a built-in or factory of that name. `sluice.client.upstream[n].filters[m]` uses it; what a use sets goes over the definition (`FilterConfig.overriddenBy`: `paths` and the plugin's limits replace, `args` merge key by key). Each use has its own filter: its instances of a plugin, its counters by `route`. The name is resolved at the start: unknown, it stops the client. A factory (`UpstreamFilterFactory`) is how a custom build adds one in Java, as a bean; the built-ins (`llm-usage`, `llm-guard`, `headers`, `cors`, `compression`, `redact`) are factories too.
+`sluice.client.filters.<name>` defines a filter: a plugin, or the defaults of a built-in or factory of that name. `sluice.client.upstream[n].filters[m]` uses it; what a use sets goes over the definition (`FilterConfig.overriddenBy`: `paths` and the plugin's limits replace, `args` merge key by key). Each use has its own filter: its instances of a plugin, its counters by `route`. The name is resolved at the start: unknown, it stops the client. A factory (`UpstreamFilterFactory`) is how a custom build adds one in Java, as a bean; the built-ins (`llm-usage`, `llm-guard`, `concurrency`, `headers`, `cors`, `compression`, `redact`) are factories too.
 
 A filter in Java, in a custom build of the client:
 
@@ -106,6 +106,22 @@ Limits what a request of `llm-usage`'s APIs may ask for, answering one past them
 - Not bounded: OpenAI's `n` choices, each up to the ceiling; Anthropic's `thinking.budget_tokens` must stay under `max_tokens`, so lowered past it the upstream refuses. Other paths carry models it does not read (`/v1/messages/batches`, OpenAI's batches by file): `other-paths` keeps them out.
 - It fails closed unless `fail-closed=false`: its failure fails the request (`502`), never passes it unread. `paths` would keep it from what `other-paths` refuses: leave it unset.
 - Not here: a budget of tokens per period from `llm-usage`'s counters.
+
+## concurrency
+
+Holds a route's requests in flight at a limit, answering those past it `429` in the upstream's place, before any of them reaches the upstream.
+
+| Arg | Default | |
+|---|---|---|
+| `max` | - (required) | requests in flight on the route; a positive integer |
+| `retry-after` | `1` | the `Retry-After` of the `429`, in seconds |
+
+- The count is the route's, held once per route by the factory (`Filters`' singleton), not by a filter instance: a route with several upstream entries (weights) has a filter for each, and all of them count in the same total. Two uses on one route naming different `max` stop the client's start. Every node stream of the route passes that one filter, so the total is the route's over the nodes while one client process serves it; two clients serving the route count `max` each, sharing nothing, as the server's nodes do.
+- A request is counted at its head (`onRequest`) and gives its place back exactly once, at the end of its response: the body's `onEnd` (complete or cut), `onResponse` when bodiless, `abandon()` when no response comes, and when a later filter answers locally.
+- A request over the limit is not counted. It is answered `429` with `Retry-After` and `Content-Type: text/plain; charset=utf-8`, a short body, at once: framing is the pipe's, as for any local answer, and the connection ends behind it. The 429 is the client's: the server relays it as an ordinary upstream response, so its access log and flume show no `status=429` line; `sluice.client.filter.concurrency.refused` counts it.
+- `paths` scopes the limit (the chain calls the filter only for matching paths); unset counts every request. LLM routes usually limit `/v1/*` only.
+- Any filter makes the route `force-http1`, so h2 streams for it are answered `421` and an h2-only client cannot use the limit; browsers retry over HTTP/1.1.
+- Meters: `sluice.client.filter.concurrency.in.flight` (the count) and `sluice.client.filter.concurrency.refused`, both by `route`, registered once per route.
 
 ## headers
 

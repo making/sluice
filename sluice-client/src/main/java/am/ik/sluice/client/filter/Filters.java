@@ -59,6 +59,7 @@ public final class Filters {
 		register(CompressionFilter.factory());
 		register(RedactFilter.factory());
 		register(LlmGuardFilter.factory());
+		register(ConcurrencyFilter.factory());
 		builder.factories.forEach(this::register);
 		this.definitions.forEach((name, definition) -> {
 			if (!definition.plugin().isEmpty() && this.factories.containsKey(name)) {
@@ -183,7 +184,7 @@ public final class Filters {
 				UpstreamFilter inner = chain(route, hostPattern, uses.subList(i + 1, uses.size()));
 				return new FilterChain(links, compression.around(inner, failures));
 			}
-			// a limit fails closed unless told otherwise
+			// llm-guard fails closed unless told otherwise
 			boolean failClosed = settings.failClosed() == null ? filter instanceof LlmGuardFilter
 					: settings.failClosed();
 			links.add(new FilterChain.Link(filter, settings.paths(), failClosed, failures));

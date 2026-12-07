@@ -163,6 +163,8 @@ class UpstreamFilterE2ETest {
 
 		final CountDownLatch usageGate = new CountDownLatch(1);
 
+		final CountDownLatch holdGate = new CountDownLatch(1);
+
 		ScriptedUpstream(ServerSocket server) throws IOException {
 			this.server = server;
 			if (!server.isBound()) {
@@ -258,6 +260,11 @@ class UpstreamFilterE2ETest {
 							out.flush();
 						}
 						return;
+					}
+					case "/hold" -> {
+						write(out, "HTTP/1.1 200 OK\r\n" + last + "Content-Length: 4\r\n\r\n");
+						this.holdGate.await(TIMEOUT.toSeconds(), TimeUnit.SECONDS);
+						write(out, "held");
 					}
 					case "/close" -> {
 						return;
@@ -391,6 +398,14 @@ class UpstreamFilterE2ETest {
 					.host("llm.test")
 					.target(target)
 					.filters(List.of(FilterConfig.builder().name("llm-usage").build()))
+					.build())
+				.upstream(Upstream.builder()
+					.host("limited.test")
+					.target(target)
+					.filters(List.of(FilterConfig.builder()
+						.name("concurrency")
+						.args(Map.of("max", "1", "retry-after", "1"))
+						.build()))
 					.build())
 				.upstream(Upstream.builder()
 					.host("tls.test")
@@ -570,6 +585,43 @@ class UpstreamFilterE2ETest {
 			assertThat(client.awaitEnd(3, TIMEOUT)).isTrue();
 			assertThat(TestH2.bodyOf(client.frames(3))).doesNotContain(HeaderEchoUpstream.GREETING);
 		}
+	}
+
+	/**
+	 * A route's in-flight limit is the client's count: past it, the answer is its 429.
+	 */
+	@Test
+	void aRouteHoldsItsRequestsInFlight() throws Exception {
+		try (Socket held = new Socket("127.0.0.1", dataPort)) {
+			held.setSoTimeout((int) TIMEOUT.toMillis());
+			held.getOutputStream()
+				.write(request("limited.test", "GET", "/hold", true).getBytes(StandardCharsets.ISO_8859_1));
+			held.getOutputStream().flush();
+			Awaitility.await()
+				.atMost(TIMEOUT)
+				.until(() -> this.upstream.heads.stream().anyMatch(head -> head.startsWith("GET /hold")));
+
+			String refused = exchange(request("limited.test", "GET", "/hold", true));
+
+			assertThat(refused).startsWith("HTTP/1.1 429 Too Many Requests\r\n")
+				.contains("Retry-After: 1\r\n")
+				.endsWith("\r\n\r\ntoo many requests in flight on this route\n");
+			assertThat(this.upstream.heads).filteredOn(head -> head.startsWith("GET /hold")).hasSize(1);
+			assertThat(this.meters.get("sluice.client.filter.concurrency.refused")
+				.tag("route", "limited.test")
+				.counter()
+				.count()).isEqualTo(1);
+
+			this.upstream.holdGate.countDown();
+			assertThat(new String(held.getInputStream().readAllBytes(), StandardCharsets.ISO_8859_1))
+				.startsWith("HTTP/1.1 200 OK")
+				.endsWith("held");
+		}
+		finally {
+			this.upstream.holdGate.countDown();
+		}
+		// the place is back: the next request goes through
+		assertThat(exchange(request("limited.test", "GET", "/length", true))).startsWith("HTTP/1.1 200 OK");
 	}
 
 	/** Bytes the server relays verbatim could not be read: they reach no upstream. */
