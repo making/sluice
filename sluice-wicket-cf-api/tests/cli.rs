@@ -1153,15 +1153,16 @@ fn the_cf_cli_deploys_to_the_wicket() {
         assert!(layout <= SCHEMA, "a previous build of the layout {layout}");
         cf.ok(&["push", "old", "-p", dir.join("app").to_str().unwrap()]);
         let hammer = Hammer::start(&[&listen], "old.localhost");
-        // the build under test beside the previous one, which reconciles the wickets: an edit
-        // this one takes is made by that one
+        // the build under test beside the previous one: of an older layout the previous
+        // build's turn, which reconciles the wickets, so an edit this one takes is made by
+        // that one; on the same layout either may lead
         api.update_one(1, current_binary());
-        assert_eq!(api.leader(&shared), 0);
         if layout < SCHEMA {
             let waits = api.instances[1]
                 .process
                 .line("LEASE: not taken by this instance");
             assert!(waits.contains("is of an older build"), "{waits}");
+            assert_eq!(api.leader(&shared), 0);
         }
         cf.ok(&["scale", "old", "-i", "2"]);
         instances_come_to(&cf, "old", "2/2");
