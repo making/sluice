@@ -1,8 +1,8 @@
-image: ghcr.io/making/sluice/sluice-wicket-runtime-firecracker@sha256:2351d0074fe4365099494b9e586edc68695bf735861a2224e282702d317d78d7
-git_revision: 2fdd881850501efe674832b73a0be3a753ad67c9
+image: ghcr.io/making/sluice/sluice-wicket-runtime-firecracker@sha256:abe850359987523df76c6f7e7887901e2bee46db12e53937d508d189d1f3c35e
+git_revision: 5118ba02fadbaadd675794456fe7138a6066f829
 deployment:
   image:
     repository: ghcr.io/making/sluice/sluice-wicket-runtime-firecracker
-    digest: sha256:2351d0074fe4365099494b9e586edc68695bf735861a2224e282702d317d78d7
+    digest: sha256:abe850359987523df76c6f7e7887901e2bee46db12e53937d508d189d1f3c35e
   podLabels:
-    github.com/revision: 2fdd881850501efe674832b73a0be3a753ad67c9
+    github.com/revision: 5118ba02fadbaadd675794456fe7138a6066f829
