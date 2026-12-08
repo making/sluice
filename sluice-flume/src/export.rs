@@ -1080,8 +1080,8 @@ fn traefik_json(access: &crate::proto::AccessEvent) -> String {
     let mut json = JsonObject::default();
     json.string("level", "info");
     json.string("time", &seconds);
+    // the line carries one time only: no separate local one to differ from it
     json.string("StartUTC", &timestamp);
-    json.string("StartLocal", &timestamp);
     if let Some(remote) = field("remote") {
         json.string("ClientAddr", remote);
         let (host, port) = split_host_port(remote);
@@ -1462,7 +1462,7 @@ mod tests {
                 ],
             )),
             Some(any_value::Value::StringValue(
-                "{\"ClientAddr\":\"203.0.113.5:5555\",\"ClientHost\":\"203.0.113.5\",\"ClientPort\":\"5555\",\"RequestMethod\":\"GET\",\"RequestPath\":\"/foo?a=1\\u0026b=2\",\"RequestProtocol\":\"HTTP/1.1\",\"RouterName\":\"a.local\",\"StartLocal\":\"2023-11-14T22:13:20Z\",\"StartUTC\":\"2023-11-14T22:13:20Z\",\"level\":\"info\",\"request_User-Agent\":\"curl 8\",\"time\":\"2023-11-14T22:13:20Z\"}".into()
+                "{\"ClientAddr\":\"203.0.113.5:5555\",\"ClientHost\":\"203.0.113.5\",\"ClientPort\":\"5555\",\"RequestMethod\":\"GET\",\"RequestPath\":\"/foo?a=1\\u0026b=2\",\"RequestProtocol\":\"HTTP/1.1\",\"RouterName\":\"a.local\",\"StartUTC\":\"2023-11-14T22:13:20Z\",\"level\":\"info\",\"request_User-Agent\":\"curl 8\",\"time\":\"2023-11-14T22:13:20Z\"}".into()
             ))
         );
         // a wicket's response line carries them, its route key the host
@@ -1481,7 +1481,7 @@ mod tests {
                 ],
             )),
             Some(any_value::Value::StringValue(
-                "{\"ClientAddr\":\"203.0.113.5:5555\",\"ClientHost\":\"203.0.113.5\",\"ClientPort\":\"5555\",\"DownstreamContentSize\":5442,\"DownstreamStatus\":200,\"Duration\":1234000,\"RequestHost\":\"a.local\",\"RequestMethod\":\"GET\",\"RequestPath\":\"/\",\"RequestProtocol\":\"HTTP/1.1\",\"RouterName\":\"a.local\",\"StartLocal\":\"2023-11-14T22:13:20Z\",\"StartUTC\":\"2023-11-14T22:13:20Z\",\"level\":\"info\",\"request_User-Agent\":\"curl 8\",\"time\":\"2023-11-14T22:13:20Z\"}".into()
+                "{\"ClientAddr\":\"203.0.113.5:5555\",\"ClientHost\":\"203.0.113.5\",\"ClientPort\":\"5555\",\"DownstreamContentSize\":5442,\"DownstreamStatus\":200,\"Duration\":1234000,\"RequestHost\":\"a.local\",\"RequestMethod\":\"GET\",\"RequestPath\":\"/\",\"RequestProtocol\":\"HTTP/1.1\",\"RouterName\":\"a.local\",\"StartUTC\":\"2023-11-14T22:13:20Z\",\"level\":\"info\",\"request_User-Agent\":\"curl 8\",\"time\":\"2023-11-14T22:13:20Z\"}".into()
             ))
         );
     }

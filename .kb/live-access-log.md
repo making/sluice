@@ -242,7 +242,7 @@ One `ExportLogsServiceRequest` per batch:
   quotes it; the wire does not carry which it quoted, so the body may differ in quoting);
   with `--otlp-format traefik-json` a `request` / `response` body is Traefik's JSON access
   log (`accessLog.format: json`) instead, as Go's `encoding/json` writes it: `level`,
-  `time`, `StartUTC` / `StartLocal` (UTC), `ClientAddr` / `ClientHost` / `ClientPort`,
+  `time`, `StartUTC` (the line carries one time only), `ClientAddr` / `ClientHost` / `ClientPort`,
   `RequestMethod` / `RequestPath` / `RequestProtocol`, `RequestHost` (`response` only),
   `RouterName` (the host a host pattern matched, not the pattern), `DownstreamStatus`,
   `DownstreamContentSize`, `Duration` (nanoseconds), `request_User-Agent`; a key the line
