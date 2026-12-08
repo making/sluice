@@ -36,9 +36,9 @@ from `sluice-client`, whose `llm-usage` sink uses it too.
   carry no duration, so daily mode has none of this; the outcomes table there still shows
   durations, because that query reads the detail region.
 - **Recent requests** (`/requests`): the newest detail records, filterable by route,
-  model and outcome. It is **off by default** (`sluice.llm-usage.recent-requests=false`)
-  because the detail region has no index on `started_at`; enable it after creating one
-  (see below).
+  model and outcome. It is served by default and efficient once the detail region has
+  an index on `started_at` (see below); `sluice.llm-usage.recent-requests=false` stops
+  serving it.
 
 Every page takes the range as query parameters, so a URL is shareable and the page works
 without JavaScript. htmx (vendored) only makes the navigation and the range form swap
@@ -128,7 +128,7 @@ ORDER BY r.started_at DESC LIMIT 51
 The window is the range's UTC days as epoch millis; the filters are fixed fragments and
 every value is a positional `Value`. The query asks for 51 rows and the page shows 50, so
 "more" needs no second count. Without a `started_at` index this scans the detail region;
-that is why the view is off by default.
+create the index below, or set `sluice.llm-usage.recent-requests=false` to skip it.
 
 The outcome breakdown (on by default) is one aggregate over the same window, optionally
 narrowed to a route, model or client; it also sums the durations (its mean) and keeps
@@ -205,7 +205,7 @@ example, the region is missing), the page says so and the daily views still rend
 | `gemfire.timeout` | `5s` | the bound on each call |
 | `daily-region` | `sluice_llm_usage_daily` | the daily aggregates |
 | `detail-region` | `sluice_llm_usage` | the per-request records |
-| `recent-requests` | `false` | serve `/requests` |
+| `recent-requests` | `true` | the recent-requests view |
 | `outcomes` | `true` | serve the detail-region views: the outcome breakdown and the latency distribution |
 
 The latency distribution and the outcome breakdown both read the detail region, so both
@@ -273,8 +273,8 @@ work on either. A token, if the cluster uses one, comes from the environment
 
 It serves on `server.port` (default 8082). Days and ranges are UTC. The masthead shows
 whether the last query reached the cluster; a navigation that waits on a down cluster
-shows a progress bar instead of appearing frozen. The recent-requests view is off by
-default because it needs an index on `started_at` in the detail region.
+shows a progress bar instead of appearing frozen. The detail-region views, the
+recent-requests view among them, are cheap with the index on `started_at`.
 
 ## States
 
