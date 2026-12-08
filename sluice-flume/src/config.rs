@@ -33,6 +33,8 @@ usage: sluice-flume --token <token> [options]
   --otlp-client-key <path>      PEM private key of --otlp-client-cert
   --otlp-batch-size <records>   records a request takes at most (default 512)
   --otlp-batch-delay <ms>       how long a batch waits after its first line (default 1000)
+  --otlp-format <logfmt|traefik-json>  a request / response record's body (default
+                          logfmt; traefik-json writes Traefik's JSON access log)
   --otlp-kinds <kinds>    export only these kinds (default all)
   --otlp-route-keys <keys>      export only these route keys (default all)
   --otlp-node-ids <ids>   export only these nodes (default all)
@@ -80,6 +82,7 @@ const VALUED: &[&str] = &[
     "otlp-client-key",
     "otlp-batch-size",
     "otlp-batch-delay",
+    "otlp-format",
     "otlp-kinds",
     "otlp-route-keys",
     "otlp-node-ids",
@@ -203,6 +206,7 @@ pub fn parse(
             client_key_pem: file("otlp-client-key")?,
             batch_size: value("otlp-batch-size"),
             batch_delay: value("otlp-batch-delay"),
+            format: value("otlp-format"),
             kinds: value("otlp-kinds"),
             route_keys: value("otlp-route-keys"),
             node_ids: value("otlp-node-ids"),
@@ -282,6 +286,19 @@ mod tests {
         let otlp = config.settings.otlp.as_ref().expect("the endpoint given");
         assert_eq!(otlp.endpoint(), "http://127.0.0.1:4318/v1/logs");
         assert_eq!(otlp.batch_size, 64);
+        assert_eq!(otlp.format, crate::export::Format::Logfmt);
+        assert_eq!(
+            serve(parse(
+                args("--token t --otlp-endpoint http://127.0.0.1:4318 --otlp-format traefik-json"),
+                |_| None
+            ))
+            .settings
+            .otlp
+            .as_ref()
+            .expect("the endpoint given")
+            .format,
+            crate::export::Format::TraefikJson
+        );
         assert_eq!(
             serve(parse(args("--token t"), env))
                 .settings
@@ -347,6 +364,10 @@ mod tests {
         );
         assert!(
             rejected("--token t --otlp-endpoint http://h --otlp-compression lz4").contains("gzip")
+        );
+        assert!(
+            rejected("--token t --otlp-endpoint http://h --otlp-format yaml")
+                .contains("--otlp-format")
         );
         assert!(
             rejected("--token t --otlp-endpoint http://h --otlp-headers AuthorizationBearer")

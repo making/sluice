@@ -12,6 +12,8 @@ use prost::Message;
 use reqwest::header::{CONTENT_ENCODING, CONTENT_TYPE, HeaderName, HeaderValue};
 use rustls::pki_types::pem::PemObject as _;
 use rustls::pki_types::{CertificateDer, PrivateKeyDer};
+use time::OffsetDateTime;
+use time::format_description::well_known::Rfc3339;
 use tokio::sync::{mpsc, watch};
 
 use crate::hub::{self, Hub};
@@ -90,6 +92,7 @@ pub struct RawOtlp {
     pub batch_size: Option<String>,
     /// Milliseconds.
     pub batch_delay: Option<String>,
+    pub format: Option<String>,
     pub kinds: Option<String>,
     pub route_keys: Option<String>,
     pub node_ids: Option<String>,
@@ -106,8 +109,18 @@ pub struct OtlpSettings {
     http: reqwest::Client,
     pub(crate) batch_size: usize,
     batch_delay: Duration,
+    /// How an HTTP access line's body is written.
+    pub(crate) format: Format,
     /// The standing watcher's filter: the nodes send only what it covers.
     filter: AccessFilter,
+}
+
+/// The body of the records: sluice's own logfmt line, or Traefik's JSON
+/// access log for the HTTP lines (`request` / `response`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Format {
+    Logfmt,
+    TraefikJson,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -139,6 +152,13 @@ impl OtlpSettings {
             "none" => Compression::None,
             other => {
                 return Err(format!("--otlp-compression: {other} (gzip or none)"));
+            }
+        };
+        let format = match raw.format.as_deref().unwrap_or("logfmt") {
+            "logfmt" => Format::Logfmt,
+            "traefik-json" => Format::TraefikJson,
+            other => {
+                return Err(format!("--otlp-format: {other} (logfmt or traefik-json)"));
             }
         };
         let mut headers = Vec::new();
@@ -209,6 +229,7 @@ impl OtlpSettings {
                 1000,
                 "--otlp-batch-delay",
             )? as u64),
+            format,
             filter,
         })
     }
@@ -437,7 +458,7 @@ impl Export {
                         break;
                     };
                     seen = seen.max(sequence(&event));
-                    if batch.add(&event) == 0 {
+                    if batch.add(&event, self.settings.format) == 0 {
                         continue;
                     }
                     if deadline.is_none() {
@@ -461,7 +482,7 @@ impl Export {
         self.stopping();
         let (events, _, _) = self.hub.catch_up(&self.settings.filter, seen);
         for event in &events {
-            batch.add(event);
+            batch.add(event, self.settings.format);
             if batch.full(&self.settings) {
                 self.deliver(&batch).await;
                 batch = Batch::default();
@@ -724,14 +745,14 @@ struct Batch {
 
 impl Batch {
     /// Adds what the event carries; nothing for a node state.
-    fn add(&mut self, event: &WatchEvent) -> usize {
+    fn add(&mut self, event: &WatchEvent, format: Format) -> usize {
         let observed = now_nanos();
         match event.body.as_ref() {
             Some(watch_event::Body::Record(record)) => {
                 let Some(access) = record.event.as_ref() else {
                     return 0;
                 };
-                self.push(&record.node_id, access_record(access, observed));
+                self.push(&record.node_id, access_record(access, observed, format));
                 1
             }
             Some(watch_event::Body::Gap(gap)) => {
@@ -815,7 +836,7 @@ fn resource_attributes(settings: &OtlpSettings, instance: &str) -> Vec<KeyValue>
 }
 
 /// One access log line as a record.
-fn access_record(access: &crate::proto::AccessEvent, observed: u64) -> LogRecord {
+fn access_record(access: &crate::proto::AccessEvent, observed: u64, format: Format) -> LogRecord {
     let mut attributes = vec![string_attribute(
         "sluice.kind".to_string(),
         access.kind.clone(),
@@ -854,6 +875,8 @@ fn access_record(access: &crate::proto::AccessEvent, observed: u64) -> LogRecord
                 .find(|field| field.name == "line")
                 .map_or_else(String::new, |field| field.value.clone())
         }
+        // Traefik's JSON for the HTTP lines only: the others have no counterpart
+        "request" | "response" if format == Format::TraefikJson => traefik_json(access),
         _ => logfmt(access),
     };
     LogRecord {
@@ -938,6 +961,170 @@ fn logfmt_value(value: &str) -> String {
     quoted
 }
 
+/// Traefik's JSON access log line (`accessLog.format: json`): the keys its
+/// JSON output carries that the line can reproduce, in its order (the keys
+/// sorted), with its `level`, `time` and `Start*` envelope; a key the line
+/// has no value for is left out.
+fn traefik_json(access: &crate::proto::AccessEvent) -> String {
+    let field = |name: &str| {
+        access
+            .fields
+            .iter()
+            .find(|field| field.name == name)
+            .map(|field| field.value.as_str())
+            .filter(|value| !value.is_empty() && *value != "-")
+    };
+    let at = OffsetDateTime::from_unix_timestamp_nanos(
+        i128::from(access.time_unix_millis.max(0)) * 1_000_000,
+    )
+    .unwrap_or(OffsetDateTime::UNIX_EPOCH);
+    let timestamp = at.format(&Rfc3339).unwrap_or_default();
+    let seconds = at
+        .replace_nanosecond(0)
+        .ok()
+        .and_then(|at| at.format(&Rfc3339).ok())
+        .unwrap_or_else(|| timestamp.clone());
+    let mut json = JsonObject::default();
+    json.string("level", "info");
+    json.string("time", &seconds);
+    json.string("StartUTC", &timestamp);
+    json.string("StartLocal", &timestamp);
+    if let Some(remote) = field("remote") {
+        json.string("ClientAddr", remote);
+        let (host, port) = split_host_port(remote);
+        json.string("ClientHost", host);
+        if let Some(port) = port {
+            json.string("ClientPort", port);
+        }
+    }
+    if let Some(method) = field("method") {
+        json.string("RequestMethod", method);
+    }
+    if let Some(path) = field("path") {
+        json.string("RequestPath", path);
+    }
+    if let Some(protocol) = field("http") {
+        json.string("RequestProtocol", protocol);
+    }
+    // a wicket's line names the request's host in its route key; a node's
+    // line does not carry the host
+    if access.kind == "response" && !access.route_key.is_empty() {
+        json.string("RequestHost", &access.route_key);
+    }
+    // a host pattern route's line names the host that matched, not the pattern
+    if let Some(router) = field("route") {
+        json.string("RouterName", router);
+    } else if access.kind == "response" && !access.route_key.is_empty() {
+        json.string("RouterName", &access.route_key);
+    }
+    if let Some(status) = field("status").and_then(|value| value.parse::<i64>().ok()) {
+        json.number("DownstreamStatus", status);
+    }
+    if let Some(size) = field("bytes").and_then(|value| value.parse::<i64>().ok()) {
+        json.number("DownstreamContentSize", size);
+    }
+    if let Some(duration) = field("durationMs").and_then(nanos) {
+        json.number("Duration", duration);
+    }
+    if let Some(agent) = field("userAgent") {
+        // Traefik names a request header `request_<name>`
+        json.string("request_User-Agent", agent);
+    }
+    json.into_string()
+}
+
+/// A line's `durationMs` as the nanoseconds Traefik's JSON writes.
+fn nanos(duration_ms: &str) -> Option<i64> {
+    let millis = duration_ms.trim().parse::<f64>().ok()?;
+    if !millis.is_finite() || millis < 0.0 {
+        return None;
+    }
+    Some((millis * 1_000_000.0).round() as i64)
+}
+
+/// The host and port of a peer address (`1.2.3.4:5`, `[::1]:5`, else no port).
+fn split_host_port(address: &str) -> (&str, Option<&str>) {
+    if let Some(close) = address.rfind(']') {
+        let host = if address.starts_with('[') {
+            &address[1..close]
+        } else {
+            &address[..close]
+        };
+        let port = address[close + 1..]
+            .strip_prefix(':')
+            .filter(|port| !port.is_empty());
+        return (host, port);
+    }
+    match address.rfind(':') {
+        Some(colon) if !address[..colon].contains(':') => {
+            (&address[..colon], Some(&address[colon + 1..]))
+        }
+        _ => (address, None),
+    }
+}
+
+/// A JSON object of Traefik's keys in sorted order.
+#[derive(Default)]
+struct JsonObject(BTreeMap<&'static str, JsonValue>);
+
+enum JsonValue {
+    Text(String),
+    Number(i64),
+}
+
+impl JsonObject {
+    fn string(&mut self, key: &'static str, value: &str) {
+        self.0.insert(key, JsonValue::Text(value.to_string()));
+    }
+
+    fn number(&mut self, key: &'static str, value: i64) {
+        self.0.insert(key, JsonValue::Number(value));
+    }
+
+    fn into_string(self) -> String {
+        let mut json = String::from("{");
+        for (index, (key, value)) in self.0.into_iter().enumerate() {
+            if index > 0 {
+                json.push(',');
+            }
+            json.push('"');
+            json.push_str(key);
+            json.push_str("\":");
+            match value {
+                JsonValue::Text(text) => json.push_str(&json_text(&text)),
+                JsonValue::Number(number) => json.push_str(&number.to_string()),
+            }
+        }
+        json.push('}');
+        json
+    }
+}
+
+/// A JSON string as Go's `encoding/json` writes it (Traefik's formatter), its
+/// `<`, `>` and `&` escaped as well.
+fn json_text(value: &str) -> String {
+    let mut text = String::with_capacity(value.len() + 2);
+    text.push('"');
+    for c in value.chars() {
+        match c {
+            '"' => text.push_str("\\\""),
+            '\\' => text.push_str("\\\\"),
+            '\n' => text.push_str("\\n"),
+            '\r' => text.push_str("\\r"),
+            '\t' => text.push_str("\\t"),
+            '<' => text.push_str("\\u003c"),
+            '>' => text.push_str("\\u003e"),
+            '&' => text.push_str("\\u0026"),
+            '\u{2028}' => text.push_str("\\u2028"),
+            '\u{2029}' => text.push_str("\\u2029"),
+            c if c < ' ' => text.push_str(&format!("\\u{:04x}", c as u32)),
+            c => text.push(c),
+        }
+    }
+    text.push('"');
+    text
+}
+
 fn string_value(value: String) -> AnyValue {
     AnyValue {
         value: Some(any_value::Value::StringValue(value)),
@@ -998,18 +1185,24 @@ mod tests {
         let settings = settings();
         assert_eq!(settings.endpoint(), "http://127.0.0.1:4318/v1/logs");
         let mut batch = Batch::default();
-        batch.add(&record_event(event(
-            "request",
-            &[("method", "GET"), ("agent", "curl 8"), ("kind", "spoofed")],
-        )));
-        batch.add(&WatchEvent {
-            body: Some(watch_event::Body::Gap(crate::proto::WatchGap {
-                seq: 0,
-                node_id: String::new(),
-                dropped: 12,
-                cause: watch_gap::Cause::Behind as i32,
-            })),
-        });
+        batch.add(
+            &record_event(event(
+                "request",
+                &[("method", "GET"), ("agent", "curl 8"), ("kind", "spoofed")],
+            )),
+            Format::Logfmt,
+        );
+        batch.add(
+            &WatchEvent {
+                body: Some(watch_event::Body::Gap(crate::proto::WatchGap {
+                    seq: 0,
+                    node_id: String::new(),
+                    dropped: 12,
+                    cause: watch_gap::Cause::Behind as i32,
+                })),
+            },
+            Format::Logfmt,
+        );
         let request = batch.request(&settings);
         let node = &request.resource_logs[0];
         let resource = node.resource.as_ref().expect("a resource");
@@ -1084,6 +1277,63 @@ mod tests {
             gap.body.as_ref().unwrap().value,
             Some(any_value::Value::StringValue(
                 "up to 12 lines missed".into()
+            ))
+        );
+    }
+
+    /// `traefik-json` writes Traefik's JSON access log for the HTTP lines, the
+    /// keys the line can reproduce only (no `msg`, no `ClientUsername`, nor
+    /// the origin's) and Go's escaping; a key without a value is left out.
+    #[test]
+    fn traefik_json_body_carries_the_reproducible_keys() {
+        let settings = OtlpSettings::new(RawOtlp {
+            endpoint: "http://127.0.0.1:4318".to_string(),
+            format: Some("traefik-json".to_string()),
+            ..Default::default()
+        })
+        .expect("the settings parse");
+        let body = |access| {
+            let mut batch = Batch::default();
+            batch.add(&record_event(access), settings.format);
+            batch.request(&settings).resource_logs[0].scope_logs[0].log_records[0]
+                .body
+                .as_ref()
+                .and_then(|body| body.value.clone())
+        };
+        // a node's request line has no status, size nor duration yet
+        assert_eq!(
+            body(event(
+                "request",
+                &[
+                    ("method", "GET"),
+                    ("path", "/foo?a=1&b=2"),
+                    ("http", "HTTP/1.1"),
+                    ("remote", "203.0.113.5:5555"),
+                    ("route", "a.local"),
+                    ("userAgent", "curl 8"),
+                ],
+            )),
+            Some(any_value::Value::StringValue(
+                "{\"ClientAddr\":\"203.0.113.5:5555\",\"ClientHost\":\"203.0.113.5\",\"ClientPort\":\"5555\",\"RequestMethod\":\"GET\",\"RequestPath\":\"/foo?a=1\\u0026b=2\",\"RequestProtocol\":\"HTTP/1.1\",\"RouterName\":\"a.local\",\"StartLocal\":\"2023-11-14T22:13:20Z\",\"StartUTC\":\"2023-11-14T22:13:20Z\",\"level\":\"info\",\"request_User-Agent\":\"curl 8\",\"time\":\"2023-11-14T22:13:20Z\"}".into()
+            ))
+        );
+        // a wicket's response line carries them, its route key the host
+        assert_eq!(
+            body(event(
+                "response",
+                &[
+                    ("method", "GET"),
+                    ("path", "/"),
+                    ("http", "HTTP/1.1"),
+                    ("status", "200"),
+                    ("durationMs", "1.234"),
+                    ("bytes", "5442"),
+                    ("remote", "203.0.113.5:5555"),
+                    ("userAgent", "curl 8"),
+                ],
+            )),
+            Some(any_value::Value::StringValue(
+                "{\"ClientAddr\":\"203.0.113.5:5555\",\"ClientHost\":\"203.0.113.5\",\"ClientPort\":\"5555\",\"DownstreamContentSize\":5442,\"DownstreamStatus\":200,\"Duration\":1234000,\"RequestHost\":\"a.local\",\"RequestMethod\":\"GET\",\"RequestPath\":\"/\",\"RequestProtocol\":\"HTTP/1.1\",\"RouterName\":\"a.local\",\"StartLocal\":\"2023-11-14T22:13:20Z\",\"StartUTC\":\"2023-11-14T22:13:20Z\",\"level\":\"info\",\"request_User-Agent\":\"curl 8\",\"time\":\"2023-11-14T22:13:20Z\"}".into()
             ))
         );
     }

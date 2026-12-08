@@ -206,7 +206,8 @@ A URL without a path, or with `/`, gets `/v1/logs` appended; another path is use
 `--otlp-headers` (values percent-decoded, as `OTEL_EXPORTER_OTLP_HEADERS`) or
 `--otlp-headers-file` (one a line or a comma list) carries the authentication, `--otlp-ca` pins the endpoint's TLS (else
 the webPKI roots; `--otlp-client-cert` / `--otlp-client-key` for mTLS), `--otlp-compression`
-gzip (default) or none, `--otlp-batch-size` (512), `--otlp-batch-delay` (1000 ms), and
+gzip (default) or none, `--otlp-batch-size` (512), `--otlp-batch-delay` (1000 ms),
+`--otlp-format` (`logfmt`, the default, or `traefik-json`), and
 `--otlp-kinds` / `--otlp-route-keys` / `--otlp-node-ids` bound what goes out. Every option
 is `SLUICE_FLUME_<NAME>` too, like the others; the `OTEL_*` variables are not read.
 
@@ -232,6 +233,14 @@ One `ExportLogsServiceRequest` per batch:
   its `line` or, for the other kinds, the logfmt line rebuilt from the fields (a value that
   is empty or holds a space, `"`, `\`, `=` or a control character quoted as the node
   quotes it; the wire does not carry which it quoted, so the body may differ in quoting);
+  with `--otlp-format traefik-json` a `request` / `response` body is Traefik's JSON access
+  log (`accessLog.format: json`) instead, as Go's `encoding/json` writes it: `level`,
+  `time`, `StartUTC` / `StartLocal` (UTC), `ClientAddr` / `ClientHost` / `ClientPort`,
+  `RequestMethod` / `RequestPath` / `RequestProtocol`, `RequestHost` (`response` only),
+  `RouterName` (the host a host pattern matched, not the pattern), `DownstreamStatus`,
+  `DownstreamContentSize`, `Duration` (nanoseconds), `request_User-Agent`; a key the line
+  has no value for (and `msg`, `ClientUsername`, the origin's and the Kubernetes / TLS
+  ones) is left out, the attributes stay as below;
 - a gap as a record: WARN, `event_name` `sluice.gap`, `sluice.gap.cause` (`node_dropped` /
   `behind`), `sluice.gap.dropped`, body `<node> dropped N lines` / `up to N lines missed`,
   a `behind` gap under `service.instance.id` `sluice-flume`.

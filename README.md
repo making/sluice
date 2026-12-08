@@ -805,7 +805,8 @@ and serves with the flume down. A wicket feeds the flume too (`--flume`): the re
 answered (`response`) and its guests' output (`stdout`, `stderr`), each naming its
 instance, which the cf-api turns into the apps' `cf logs` by the wicket that fed each (its own lines go round the flume too, so its instances hold one log); a Firecracker wicket its VMs'
 output, each line naming its VM. Topology, drops, ordering, wickets, OTLP export
-(`--otlp-endpoint`: every line to a collector as OTLP/HTTP logs) and proxy settings:
+(`--otlp-endpoint`: every line to a collector as OTLP/HTTP logs; `--otlp-format
+traefik-json` writes Traefik's JSON access log for the HTTP lines) and proxy settings:
 [.kb/live-access-log.md](.kb/live-access-log.md).
 
 #### Client certificate issuance

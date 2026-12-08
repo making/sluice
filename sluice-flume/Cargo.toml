@@ -20,6 +20,8 @@ reqwest = { version = "0.13", default-features = false, features = ["rustls-no-p
 rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
 webpki-roots = "1"
 flate2 = "1"
+# the traefik-json body's RFC 3339 timestamps, in UTC (no time zone database)
+time = { version = "0.3", default-features = false, features = ["std", "formatting"] }
 
 [dev-dependencies]
 # the fake OTLP/HTTP receiver of tests/flume.rs
