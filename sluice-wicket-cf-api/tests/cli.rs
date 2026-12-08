@@ -870,20 +870,26 @@ fn start_api_of(
     });
     let scheme = if tls.is_some() { "https" } else { "http" };
     let listens = [free_address(), free_address()];
-    let instances: Vec<Instance> = (listens.iter().enumerate())
-        .map(|(n, at)| {
-            let mut more = shared.options.clone();
-            more.extend(["--instance-url".into(), format!("{scheme}://{at}")]);
-            if let Some(cert) = file_of("--tls-cert") {
-                more.extend(["--instance-ca-cert".into(), cert.to_str().unwrap().into()]);
-            }
-            let data = data.with_file_name(format!(
-                "{}-{n}",
-                data.file_name().unwrap().to_str().unwrap()
-            ));
-            on(at, &data, &more)
-        })
-        .collect();
+    let mut instances = Vec::with_capacity(listens.len());
+    for (n, at) in listens.iter().enumerate() {
+        let mut more = shared.options.clone();
+        more.extend(["--instance-url".into(), format!("{scheme}://{at}")]);
+        if let Some(cert) = file_of("--tls-cert") {
+            more.extend(["--instance-ca-cert".into(), cert.to_str().unwrap().into()]);
+        }
+        let data = data.with_file_name(format!(
+            "{}-{n}",
+            data.file_name().unwrap().to_str().unwrap()
+        ));
+        let instance = on(at, &data, &more);
+        // a build before the first key signed at once (one an update starts from) may
+        // race another's making it on a new store: it writes the key before the next
+        // starts
+        if n == 0 {
+            instance.ready(&Http::new());
+        }
+        instances.push(instance);
+    }
     let relay = Relay::start(listen, listens.to_vec(), tls);
     let api = Api {
         instances,
