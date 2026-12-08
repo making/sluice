@@ -1,8 +1,8 @@
-image: ghcr.io/making/sluice/sluice-wicket-runtime-wasi@sha256:27f7184a04f7447c8de2b5fbb906210508b6ce90d460739e622ddf8f3a61d136
-git_revision: 6fdd379e931f82a63f8fe2468a379926ba65b824
+image: ghcr.io/making/sluice/sluice-wicket-runtime-wasi@sha256:47669fe64b38e6a5eeb31513a2afe04178190bb8af6b55b96081e6f6cd1997db
+git_revision: 9c6f67b6c480448aa5b816eae8cd6ecc062e95c8
 deployment:
   image:
     repository: ghcr.io/making/sluice/sluice-wicket-runtime-wasi
-    digest: sha256:27f7184a04f7447c8de2b5fbb906210508b6ce90d460739e622ddf8f3a61d136
+    digest: sha256:47669fe64b38e6a5eeb31513a2afe04178190bb8af6b55b96081e6f6cd1997db
   podLabels:
-    github.com/revision: 6fdd379e931f82a63f8fe2468a379926ba65b824
+    github.com/revision: 9c6f67b6c480448aa5b816eae8cd6ecc062e95c8
