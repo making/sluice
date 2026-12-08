@@ -1,8 +1,8 @@
-image: ghcr.io/making/sluice/sluice-wicket-cf-api@sha256:22d4727695c47ed1cae1224c6b2a34be991cf652adb6e9316c782606e752f16b
-git_revision: 2fdd881850501efe674832b73a0be3a753ad67c9
+image: ghcr.io/making/sluice/sluice-wicket-cf-api@sha256:8fda8000c42eae6692294e6d87923219f13f78689cc57e0b212a695829c9cca9
+git_revision: 5118ba02fadbaadd675794456fe7138a6066f829
 deployment:
   image:
     repository: ghcr.io/making/sluice/sluice-wicket-cf-api
-    digest: sha256:22d4727695c47ed1cae1224c6b2a34be991cf652adb6e9316c782606e752f16b
+    digest: sha256:8fda8000c42eae6692294e6d87923219f13f78689cc57e0b212a695829c9cca9
   podLabels:
-    github.com/revision: 2fdd881850501efe674832b73a0be3a753ad67c9
+    github.com/revision: 5118ba02fadbaadd675794456fe7138a6066f829
