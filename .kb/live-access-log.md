@@ -228,8 +228,15 @@ One `ExportLogsServiceRequest` per batch:
 - one `ScopeLogs`, name `sluice.access` at the flume's version;
 - a `LogRecord` per line: `time_unix_nano` the node's time, `observed_time_unix_nano` when
   the flume took it, severity INFO, `event_name` `sluice.access.<kind>`, attributes
-  `sluice.kind`, `sluice.route_key`, `sluice.node_seq` and each field as `sluice.<name>`
-  (a string: the wire carries no type), `stdout` / `stderr` also `log.iostream`, the body
+  `sluice.kind`, `sluice.route_key`, `sluice.node_seq`; a field with a stable semantic
+  convention uses its name and type: `http.request.method` (`_OTHER` and
+  `http.request.method_original` for a method the conventions do not name),
+  `url.path` / `url.query`, `network.protocol.version` (`1.1`, `2`), `client.address` /
+  `client.port`, `server.address` (the host the request resolved to), `user_agent.original`,
+  `http.response.status_code` and `http.response.body.size` (integers; the size is still
+  development, taken over a key of our own); the other fields stay `sluice.<name>`
+  (strings: the wire carries no type), `stdout` / `stderr` also `log.iostream`
+  (development, the only semconv name for it), the body
   its `line` or, for the other kinds, the logfmt line rebuilt from the fields (a value that
   is empty or holds a space, `"`, `\`, `=` or a control character quoted as the node
   quotes it; the wire does not carry which it quoted, so the body may differ in quoting);

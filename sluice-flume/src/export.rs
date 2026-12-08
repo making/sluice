@@ -855,12 +855,7 @@ fn access_record(access: &crate::proto::AccessEvent, observed: u64, format: Form
         ..Default::default()
     });
     for field in &access.fields {
-        let key = format!("sluice.{}", field.name);
-        // a field named like one of the line's own keeps the line's
-        if attributes.iter().any(|attribute| attribute.key == key) {
-            continue;
-        }
-        attributes.push(string_attribute(key, field.value.clone()));
+        push_field(&mut attributes, &field.name, &field.value);
     }
     let body = match access.kind.as_str() {
         // the semconv for a process's output
@@ -959,6 +954,104 @@ fn logfmt_value(value: &str) -> String {
     }
     quoted.push('"');
     quoted
+}
+
+/// A line's field as an attribute: the stable semantic conventions' name and
+/// type where one covers it, else `sluice.<name>` as a string. An attribute
+/// already set (a field named like one of the line's own) keeps its value.
+fn push_field(attributes: &mut Vec<KeyValue>, name: &str, value: &str) {
+    let absent = value.is_empty() || value == "-";
+    match name {
+        // `_OTHER` for a method the conventions do not name, the original
+        // alongside it
+        "method" if !absent => {
+            let method = value.to_ascii_uppercase();
+            if matches!(
+                method.as_str(),
+                "GET"
+                    | "HEAD"
+                    | "POST"
+                    | "PUT"
+                    | "DELETE"
+                    | "CONNECT"
+                    | "OPTIONS"
+                    | "TRACE"
+                    | "PATCH"
+            ) {
+                push_string(attributes, "http.request.method", &method);
+            } else {
+                push_string(attributes, "http.request.method", "_OTHER");
+                push_string(attributes, "http.request.method_original", value);
+            }
+        }
+        "path" if !absent => {
+            let (path, query) = match value.split_once('?') {
+                Some((path, query)) => (path, Some(query)),
+                None => (value, None),
+            };
+            push_string(attributes, "url.path", path);
+            if let Some(query) = query.filter(|query| !query.is_empty()) {
+                push_string(attributes, "url.query", query);
+            }
+        }
+        // the conventions' version is bare: `1.1`, `2`, `3`
+        "http" if !absent => push_string(
+            attributes,
+            "network.protocol.version",
+            protocol_version(value),
+        ),
+        "remote" if !absent => {
+            let (host, port) = split_host_port(value);
+            push_string(attributes, "client.address", host);
+            if let Some(port) = port.and_then(|port| port.parse::<i64>().ok()) {
+                push_int(attributes, "client.port", port);
+            }
+        }
+        "userAgent" if !absent => push_string(attributes, "user_agent.original", value),
+        "status" if !absent => match value.parse::<i64>() {
+            Ok(status) => push_int(attributes, "http.response.status_code", status),
+            Err(_) => push_string(attributes, "sluice.status", value),
+        },
+        // still Development, but the conventions' name over a key of our own
+        "bytes" if !absent => match value.parse::<i64>() {
+            Ok(size) => push_int(attributes, "http.response.body.size", size),
+            Err(_) => push_string(attributes, "sluice.bytes", value),
+        },
+        // the host the request resolved to; not a catch-all nor a tcp route
+        "route" if !absent && value != "*" && !value.starts_with("tcp:") => {
+            push_string(attributes, "server.address", value);
+        }
+        _ => push_string(attributes, &format!("sluice.{name}"), value),
+    }
+}
+
+/// The version as `network.protocol.version` writes it.
+fn protocol_version(protocol: &str) -> &str {
+    match protocol.strip_prefix("HTTP/") {
+        Some("2.0") => "2",
+        Some(version) => version,
+        None => protocol,
+    }
+}
+
+fn push_string(attributes: &mut Vec<KeyValue>, key: &str, value: &str) {
+    if attributes.iter().any(|attribute| attribute.key == key) {
+        return;
+    }
+    attributes.push(string_attribute(key.to_string(), value.to_string()));
+}
+
+fn push_int(attributes: &mut Vec<KeyValue>, key: &str, value: i64) {
+    if attributes.iter().any(|attribute| attribute.key == key) {
+        return;
+    }
+    attributes.push(KeyValue {
+        key: key.to_string(),
+        value: Some(AnyValue {
+            value: Some(any_value::Value::IntValue(value)),
+        }),
+        ..Default::default()
+    });
 }
 
 /// Traefik's JSON access log line (`accessLog.format: json`): the keys its
@@ -1188,7 +1281,18 @@ mod tests {
         batch.add(
             &record_event(event(
                 "request",
-                &[("method", "GET"), ("agent", "curl 8"), ("kind", "spoofed")],
+                &[
+                    ("method", "GET"),
+                    ("path", "/foo?a=1&b=2"),
+                    ("http", "HTTP/1.1"),
+                    ("remote", "203.0.113.5:5555"),
+                    ("userAgent", "curl 8"),
+                    ("route", "a.local"),
+                    ("status", "404"),
+                    ("bytes", "1234"),
+                    ("agent", "curl 8"),
+                    ("kind", "spoofed"),
+                ],
             )),
             Format::Logfmt,
         );
@@ -1242,15 +1346,59 @@ mod tests {
             attribute(&access.attributes, "sluice.kind"),
             Some(any_value::Value::StringValue("request".into()))
         );
+        // a field with a stable semconv name uses it, with the conventions'
+        // type; the rest stay `sluice.<name>`
+        let string = |value: &str| Some(any_value::Value::StringValue(value.into()));
+        assert_eq!(
+            attribute(&access.attributes, "http.request.method"),
+            string("GET")
+        );
+        assert_eq!(attribute(&access.attributes, "url.path"), string("/foo"));
+        assert_eq!(
+            attribute(&access.attributes, "url.query"),
+            string("a=1&b=2")
+        );
+        assert_eq!(
+            attribute(&access.attributes, "network.protocol.version"),
+            string("1.1")
+        );
+        assert_eq!(
+            attribute(&access.attributes, "client.address"),
+            string("203.0.113.5")
+        );
+        assert_eq!(
+            attribute(&access.attributes, "client.port"),
+            Some(any_value::Value::IntValue(5555))
+        );
+        assert_eq!(
+            attribute(&access.attributes, "server.address"),
+            string("a.local")
+        );
+        assert_eq!(
+            attribute(&access.attributes, "user_agent.original"),
+            string("curl 8")
+        );
+        assert_eq!(
+            attribute(&access.attributes, "http.response.status_code"),
+            Some(any_value::Value::IntValue(404))
+        );
+        // Development, but the semconv name is preferred to a key of our own
+        assert_eq!(
+            attribute(&access.attributes, "http.response.body.size"),
+            Some(any_value::Value::IntValue(1234))
+        );
         assert_eq!(
             attribute(&access.attributes, "sluice.agent"),
-            Some(any_value::Value::StringValue("curl 8".into()))
+            string("curl 8")
         );
         // the body is the logfmt line, the value that needs it quoted
         assert_eq!(
             access.body.as_ref().unwrap().value,
             Some(any_value::Value::StringValue(
-                "method=GET agent=\"curl 8\" kind=spoofed".into()
+                "method=GET path=\"/foo?a=1&b=2\" http=HTTP/1.1 remote=203.0.113.5:5555 \
+                 userAgent=\"curl 8\" route=a.local status=404 bytes=1234 agent=\"curl 8\" \
+                 kind=spoofed"
+                    .into()
             ))
         );
         let flume = &request.resource_logs[1];
